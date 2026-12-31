@@ -35,16 +35,20 @@ var overdrive := 0.0
 var spawn_guard := 0.0
 var rage := 0.0                     # power-up: triple damage
 var lightness := 1.0                # low gravity
+var ride: Node3D                    # what you are sitting in: it moves you and the camera (truck.gd)
 var carrying := false               # a power cell in the other hand: sidearm only
 
 var slots: Array[String] = []       # what you carry, sidearm last
 var slot := 0
 var weapon := ""
 var w: Dictionary = {}
+var glide := 0.0                    # thrown out of something high: seconds of soft falling left
+var shots := 0                     # rounds fired so far; tells one from the next
 var ammo := 0
 var mag_of := {}
 var reserve_of := {}
 var cooldown := 0.0
+const HUSHED := {"pistol": "quiet_p", "rifle": "quiet_r", "lmg": "quiet_l", "sniper": "quiet_t"}     # with a silencer on
 var _echo_in := 0.0                 # the street answers when you let go of the trigger
 var _echo := ""
 var _burst := 0
@@ -137,7 +141,7 @@ func equip_loadout() -> void:
 
 
 func tuned(id: String) -> Dictionary:
-	return Arsenal.tuned(id, int(game.progress.weapons.get(id, {"level": 1}).level), game.progress.mods)
+	return game.progress.build(id)
 
 
 func _hold(id: String) -> void:
@@ -146,6 +150,7 @@ func _hold(id: String) -> void:
 	ammo = int(mag_of.get(id, w.mag))
 	reload_left = 0.0
 	view.hold(id, w, str(game.progress.weapons.get(id, {"element": ""}).element))
+	game.loot.now_holding(id)
 
 
 ## After buying or upgrading: new stats, full magazines.
@@ -159,6 +164,31 @@ func refresh() -> void:
 		slot = slots.find(was)
 		_hold(was)
 	grenades = int(game.progress.mods.nades)
+
+
+## A gun you have just found: into your hands with it, in place of the one you hold if you did not carry this kind.
+func take_up(id: String) -> void:
+	var pr: Progress = game.progress
+	mag_of[weapon] = ammo
+	if not slots.has(id):
+		var i := slot if weapon != "pistol" else (0 if slots.size() < 3 and pr.loadout[1] != "" else (1 if pr.loadout[1] == "" else 0))
+		i = clampi(i, 0, 1)
+		pr.loadout[i] = id
+		if pr.loadout[1] == pr.loadout[0]:
+			pr.loadout[1] = ""
+		var t := tuned(id)
+		reserve_of[id] = int(t.reserve * 0.6)
+		slots.clear()
+		for k: String in pr.loadout:
+			if k != "" and not slots.has(k):
+				slots.append(k)
+		slots.append("pistol")
+		view.keep(slots)
+	mag_of[id] = int(tuned(id).mag)
+	slot = slots.find(id)
+	switch_left = 0.0
+	_hold(id)
+	view.pos.y -= 0.2
 
 
 func switch_to(i: int) -> void:
@@ -272,6 +302,28 @@ func _unhandled_input(e: InputEvent) -> void:
 			switch_to(posmod(slot + 1, slots.size()))
 
 
+func pressed(action: String) -> bool:
+	return _pressed(action)
+
+
+func find_target() -> void:
+	_find_target()
+
+
+## How far you have turned the view since the last time, for whatever moves the camera instead of you
+func take_turn() -> Vector2:
+	var stick := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	if Settings.pad:
+		look_delta += stick * stick.length() * 3.0 * get_process_delta_time() * Vector2(1.0, 0.72)
+	if touch:
+		look_delta += touch.take_look() * TOUCH_SENS
+	var d := look_delta * Settings.look_sens
+	if Settings.invert_y:
+		d.y = -d.y
+	look_delta = Vector2.ZERO
+	return d
+
+
 func _pressed(action: String) -> bool:
 	return Input.is_action_just_pressed(action) or (touch != null and touch.take(action))
 
@@ -281,7 +333,7 @@ func tick(dt: float) -> void:
 	if not alive:
 		_dying(dt)
 		return
-	in_yard = absf(global_position.x) < 26.0 and absf(global_position.z) < 26.0
+	in_yard = absf(global_position.x) < 26.0 and absf(global_position.z) < 26.0 and not game.siege
 	spawn_guard = maxf(0.0, spawn_guard - dt)
 	overdrive = maxf(0.0, overdrive - dt)
 	rage = maxf(0.0, rage - dt)
@@ -301,6 +353,9 @@ func tick(dt: float) -> void:
 		if nade_timer > 28.0:
 			nade_timer = 0.0
 			grenades += 1
+	if ride:
+		ride.drive(dt)
+		return
 	_look(dt)
 	_move(dt)
 	_fight(dt)
@@ -406,7 +461,7 @@ func _move(dt: float) -> void:
 	var k := minf(1.0, (12.0 if is_on_floor() else 3.2) * dt)
 	velocity.x = lerpf(velocity.x, wish.x, k)
 	velocity.z = lerpf(velocity.z, wish.z, k)
-	velocity.y = velocity.y - GRAVITY * lightness * dt if not is_on_floor() else minf(velocity.y, 0.0) - 0.5
+	velocity.y = velocity.y - GRAVITY * lightness * dt if not is_on_floor() or velocity.y > 12.0 else minf(velocity.y, 0.0) - 0.5
 	if _pressed("jump"):
 		if crouching:
 			crouching = false
@@ -414,6 +469,15 @@ func _move(dt: float) -> void:
 			if input.y > -0.4 or not _vault():
 				velocity.y = JUMP
 			game.sfx.play("jump")
+	if glide > 0.0:                       # a rocket seat: up fast, down slowly
+		glide -= dt
+		if velocity.y < -5.5:
+			velocity.y = -5.5
+			if fmod(glide, 0.08) < dt:
+				game.fx.part(Fx.SMOKE_A, global_position, Vector3(0, -3, 0), Vector2(0.3, 1.4), 0.9, Color(0.75, 0.75, 0.75, 0.35))
+		if is_on_floor() and velocity.y <= 0.0:
+			glide = 0.0
+			fall_speed = 5.0
 	if not is_on_floor():
 		fall_speed = maxf(fall_speed, -velocity.y)
 	crouch = move_toward(crouch, 1.0 if crouching else 0.0, dt / 0.14)
@@ -581,7 +645,9 @@ func _find_target() -> void:
 
 
 func _fire() -> void:
-	ammo -= 1
+	if not ("thrifty" in game.loot.perks and randf() < 0.25):
+		ammo -= 1
+	shots += 1
 	mag_of[weapon] = ammo
 	var rate := 1.0
 	if overdrive > 0.0:
@@ -612,8 +678,11 @@ func _fire() -> void:
 		game.fx.flash_star(muzzle, tint, 0.16 + 0.20 * float(w.flash))
 	if weapon in ["pistol", "rifle", "smg", "lmg"]:
 		game.fx.casing(view.eject_point(), bas.x * randf_range(1.4, 2.4) + Vector3.UP * randf_range(1.2, 2.0) + velocity)
-	game.sfx.play(str(w.sound), 0.0, 0.03)
-	if w.has("echo"):
+	var hushed: bool = w.get("quiet", false)
+	game.sfx.play(HUSHED[weapon] if hushed else str(w.sound), 0.0, 0.03)
+	if not hushed:
+		game.horde.hear(global_position)
+	if w.has("echo") and not hushed:
 		_echo = str(w.echo)
 		_echo_in = float(w.interval) / rate + 0.035      # longer than the wait for the next round, so a burst has one echo
 		_burst += 1
@@ -700,6 +769,11 @@ func _arc(from: Vector3, fwd: Vector3, muzzle: Vector3) -> void:
 func hit_foe(f: Horde.Foe, dmg: float, head: bool, dir: Vector3, at: Vector3, element := "", core := false, quiet := false, cause := "gun") -> void:
 	var mods: Dictionary = game.progress.mods
 	var crit := randf() < float(mods.crit)
+	if cause == "gun":
+		if head and w.has("heads"):
+			dmg *= float(w.heads)
+		if w.has("giant") and (float(f.kind.st.mass) >= 5.0 or f.elite != "" or Horde.BOSSES.has(f.who())):
+			dmg *= float(w.giant)
 	if core:
 		dmg *= 2.4
 	elif head:
@@ -726,6 +800,8 @@ func hit_foe(f: Horde.Foe, dmg: float, head: bool, dir: Vector3, at: Vector3, el
 			if randf() < 0.25:
 				game.chain(f, at, dmg * 0.4, 2, Color(0.8, 0.5, 1.0))
 	game.horde.hurt(f, dmg, cause, head, dir, 1.0 + dmg / 90.0)
+	if cause == "gun":
+		game.loot.hit(f, dmg, dir, at)
 
 
 func _knife() -> void:
@@ -764,6 +840,10 @@ func on_kill() -> void:
 func take_hit(amount: float, from: Vector3, by: String) -> void:
 	if not alive or in_yard or spawn_guard > 0.0 or game.phase_safe():
 		return
+	if ride:
+		ride.harm(amount, from, by)
+		return
+	game.medals.scratched = true
 	amount *= float(game.progress.mods.armour)
 	if overdrive > 0.0:
 		amount *= 0.55
@@ -811,6 +891,8 @@ func _dying(dt: float) -> void:
 
 
 func reset(at: Vector3, face: float) -> void:
+	if ride:
+		ride.leave()
 	global_position = at
 	velocity = Vector3.ZERO
 	rotation.y = face

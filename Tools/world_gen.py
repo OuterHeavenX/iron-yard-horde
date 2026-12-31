@@ -323,9 +323,9 @@ for sx in (-1, 1):
 put(OPEN, -17.5, -9.5, HALF_LANE, col=(2.44, 2.6, 6.06)); put(OPEN, -17.5, -15.2, HALF_LANE, col=(2.44, 2.6, 6.06)); put(CONT[2], -17.5, -9.5, HALF_LANE, y=2.62, col=(2.44, 2.6, 6.06)); w.box((-12.6, 0, -12.4), (1.1, .95, 5.2), "metal", (.6, .6, .55), 1.6); w.light((-13.8, 2.3, -12.4), (1, .82, .55), 90, .2); w.mark("armory", (-10.8, 0, -12.4))
 [put("rack", -15.4 + .0, z, HALF_LANE) for z in (-6.9, -17.6)]; [put("crate", x, z, y_, 1.1) for x, z, y_ in ((-11.6, -17.4, .2), (-10.1, -18.2, 1.2), (-11.3, -7.2, .1))]; put("ammo", -12.6, -11.2, .4, 1.6, .95, col=None); put("toolbox", -12.5, -13.6, .9, 1.3, .95, col=None); put("ammo", -12.7, -12.3, 1.1, 1.6, .95, col=None)
 # gear bay: tent with lockers
-put(TENT, 16.5, -12.5, HALF_LANE, col=(5, 2.4, 8)); w.mark("gear", (10.6, 0, -12.5)); [put("utility", 11.6, -12.5 + s * 3.4, -HALF_LANE) for s in (-1, 1)]; w.light((11.6, 2.4, -12.5), (.5, .85, 1), 90, .2); [put("pcrate", 12.0 + .3 * i, -16.8, .3 * i, 1.5) for i in range(3)]; put("crate", 14.5, -17.6, .4, 1.2)
+put(TENT, 16.5, -12.5, HALF_LANE, col=(5, 2.4, 8)); w.mark("gear", (10.6, 0, -12.5)); [put("utility", 11.6, -12.5 + s * 3.4, -HALF_LANE) for s in (-1, 1)]; w.light((11.6, 2.4, -12.5), (.5, .85, 1), 90, .2); [put("pcrate", 22.7, -12.6 + 1.2 * i, .3 * i, 1.5) for i in range(3)]; put("crate", 22.4, -16.2, .4, 1.2)
 # med / training bay
-put(TENTW, -16.5, 13, HALF_LANE, col=(6, 2.6, 10)); w.mark("skills", (-9.6, 0, 13)); w.light((-10.6, 2.4, 13), (.55, 1, .7), 90, .2); [put("planter", -10.8, 13 + s * 3.8, HALF_LANE, 1.2) for s in (-1, 1)]; put("bench", -11.4, 18.4, .3, 1.1); put(VANS[0], -5.6, 20.6, HALF_LANE + .1, col=(2, 2.2, 5.5))
+put(TENTW, -16.5, 13, HALF_LANE, col=(6, 2.6, 10)); w.mark("skills", (-9.6, 0, 13)); w.light((-10.6, 2.4, 13), (.55, 1, .7), 90, .2); [put("planter", -10.8, 13 + s * 3.8, HALF_LANE, 1.2) for s in (-1, 1)]; put("bench", -10.6, 17.6, .3, 1.1); C_.uniform(.85, 1.1)
 # command console and shield generator in the middle
 w.box((0, 0, 0), (9, .35, 9), "concrete", (.8, .8, .82), 3, top="metal", top_tint=(.75, .75, .75), top_size=1.6); [ramp(sx * 5.4 * (1 if sx else 0), sz * 5.4, 3.2, 1.8, .35, math.pi * (sz > 0) * 0 + (0 if sz > 0 else math.pi if sz < 0 else HALF_LANE if sx > 0 else -HALF_LANE), "metal") for sx, sz in ((0, 1), (0, -1), (1, 0), (-1, 0))]
 k = Kit(); k.cyl((0, 0, 0), (0, .6, 0), 1.9, 1.6, "metal", (.55, .56, .6), 1.6, 16); k.cyl((0, .6, 0), (0, 4.6, 0), .55, .42, "hull", (1.7, 1.7, 1.9), 2.2, 12); k.cyl((0, 4.6, 0), (0, 5.2, 0), 1.0, .7, "metal", (.6, .62, .66), 1.6, 14)
@@ -333,7 +333,11 @@ for i in range(4): a = i * math.pi / 2 + .785; k.box((math.cos(a) * 1.25, .3, ma
 w.mesh(k.done(), (0, .35, 0)); w.collide((0, .35, 0), (3.2, 5, 3.2)); w.mark("core", (0, 5.6, 0)); w.light((0, 6.4, 0), (.25, .75, 1), 420, .5); w.light((0, 1.6, 3.2), (.25, .75, 1), 60, .3); w.mark("console", (0, .35, 3.5))
 w.box((0, .35, 2.9), (1.8, .95, .7), "metal", (.5, .52, .56), 1.6, top="hull", top_tint=(1.6, 1.6, 1.8), top_size=2)
 # yard dressing
-put(TRUCK, 17.5, 9.5, .06, col=(2.4, 2.8, 6.8)); put(TRUCK, 13.6, 19.6, HALF_LANE + .12, col=(2.4, 2.8, 6.8)); put(CONT[4], 19.8, 18, 0, col=(2.44, 2.6, 6.06)); mark(9.5, 11.5, 7.5, 7.5, .0, "pad"); [put("barrel", 21.5 + .1 * i, 2.8 + i * .75, i, 1.0) for i in range(3)]; [put("barrel_red", -21.6, 3.2 + i * .7, i, 1.0) for i in range(2)]; put(PAL, -20.6, 5.6, .2, 1, col=(1.2, .8, 1.2)); [bags(x, z, y_) for x, z, y_ in ((-7.6, -21.8, 0), (7.6, -21.8, 0), (-7.6, 22.2, 0), (7.4, 21.6, 0), (-22, -5.4, HALF_LANE), (22, -5.2, HALF_LANE))]
+[C_.uniform(.85, 1.1) for _ in range(2)]; mark(9.5, 12.5, 7.5, 7.5, .0, "pad");
+# room for what the player builds (Tools/build_base.py): a painted outline for each plot
+for x, z, a, b in ((14.6, -21.2, 12.4, 5.4), (-16.6, 20.6, 9.4, 5.8), (19.2, 13.6, 8.6, 10.6), (-19.6, 7.2, 4.6, 4.2)):
+    [mark(x, z + s * b / 2, .16, a, HALF_LANE) for s in (-1, 1)]; [mark(x + s * a / 2, z, .16, b, 0) for s in (-1, 1)]
+[put("barrel", 21.5 + .1 * i, 2.8 + i * .75, i, 1.0) for i in range(3)];  [bags(x, z, y_) for x, z, y_ in ((-7.6, -21.8, 0), (7.6, -21.8, 0), (-7.6, 22.2, 0), (7.4, 21.6, 0), (-22, -5.4, HALF_LANE), (22, -5.2, HALF_LANE))]
 for a, b in ((-9, -9), (9, -9), (-9, 6), (9, 3)): lamp(a, b, R.uniform(0, 6), True, (1, .74, .46), 230)
 w.mark("start", (0, .4, 9))
 

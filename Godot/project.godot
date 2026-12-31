@@ -101,6 +101,14 @@ sun_tone={
 "type": "vec3",
 "value": Vector3(1, 0.71, 0.46)
 }
+cabin={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 0)
+}
+thermal={
+"type": "float",
+"value": 0.0
+}
 torch_pos={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 1)

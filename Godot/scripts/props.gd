@@ -17,11 +17,15 @@ static func material(name: String) -> ShaderMaterial:
 	return _mats[name]
 
 
-static func make(name: String, folder := "gadgets", own_material := false) -> Node3D:
-	var path := "%s/%s" % [folder, name]
+static func scene(path: String) -> PackedScene:
 	if not _scenes.has(path):
 		_scenes[path] = load("res://assets/%s.glb" % path)
-	var n: Node3D = (_scenes[path] as PackedScene).instantiate()
+	return _scenes[path]
+
+
+static func make(name: String, folder := "gadgets", own_material := false) -> Node3D:
+	var path := "%s/%s" % [folder, name]
+	var n: Node3D = scene(path).instantiate()
 	var m := material(path)
 	if own_material:
 		m = m.duplicate()

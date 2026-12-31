@@ -38,6 +38,7 @@ var _look_last := Vector2.ZERO
 var _fire := {}
 var _held := {}
 var _sig := -1
+var skin := {}                       # other pictures on the same buttons, while you sit in something else
 
 
 func _ready() -> void:
@@ -210,8 +211,15 @@ func _draw() -> void:
 				draw_arc(c, r - 1.5 * s, -PI / 2, -PI / 2 + TAU * (1.0 - wait), 40, UI.CYAN, 4.0 * s, true)
 		if id == "grenade" and p.grenades <= 0:
 			col.a = 0.3
-		UI.icon(self, b[5], c, r * 0.55, col)
-		if id == "grenade":
+		if not skin.is_empty():
+			if not skin.has(id) and id != "fire2" and id != "pause":
+				col.a = 0.22
+			var k: float = game.s9.ready_share(id)
+			if k < 1.0:
+				col.a = 0.35
+				draw_arc(c, r - 1.5 * s, -PI / 2, -PI / 2 + TAU * k, 32, Color(0.4, 0.95, 1.0), 4.0 * s, true)
+		UI.icon(self, skin.get("fire" if id == "fire2" else id, b[5]), c, r * 0.55, col)
+		if id == "grenade" and skin.is_empty():
 			pin = c + Vector2(0.34, 0.78) * r
 			pin_size = int(r * 0.68)
 	# Words last: a change of picture is a draw call

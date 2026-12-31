@@ -30,6 +30,11 @@ MATS = {
     "cyan":   ((.08, .75, 1.0),    .4, .0,   (.08, .75, 1.0), .0, .0, 1.0),
     "violet": ((.62, .16, 1.0),    .4, .0,   (.62, .16, 1.0), .0, .0, 1.0),
     "amber":  ((1.0, .42, .06),    .4, .0,   (1.0, .42, .06), .0, .0, 1.0),
+    "lamp":   ((1.0, .84, .58),    .4, .0,   (1.0, .84, .58), .0, .0, 1.0),
+    "sand":   ((.135, .092, .044), .62, .10, (.26, .25, .23), .85, .14, 0),
+    "rust":   ((.150, .062, .028), .82, .25, (.32, .30, .28), .55, .55, 0),
+    "iron":   ((.105, .118, .128), .50, .40, (.46, .46, .46), .95, .14, 0),
+    "orange": ((.56, .125, .014),  .50, .05, (.30, .29, .28), .85, .10, 0),
     "lime":   ((.25, 1.0, .18),    .4, .0,   (.25, 1.0, .18), .0, .0, 1.0),
 }
 
@@ -82,19 +87,19 @@ class Gun:
         bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0); M = Matrix.Translation(Vector(c)) @ Matrix.Rotation(rz, 4, "Z") @ Matrix.Rotation(ry, 4, "Y") @ Matrix.Rotation(rx, 4, "X") @ Matrix.Diagonal((*s, 1.0)); bmesh.ops.transform(bm, matrix=M, verts=bm.verts); return self._new(bm, mat, bev, seg)
 
     def lathe(self, prof, mat, x=0.0, z=0.0, n=20, bev=0.0, axis="Y", close=True, o=(0, 0, 0), roll=0.0):
-        """prof: [(along, radius)]. Turned about the barrel axis (or X / Z)."""
+        """prof: [(along, radius)]. Turned about the barrel axis (or X / Z). close="ring": a hoop with a hole, like a tyre."""
         bm = bmesh.new(); rings = []
         for a, r in prof:
             if r < 1e-6: rings.append([bm.verts.new((0, a, 0))])
             else: rings.append([bm.verts.new((math.cos(roll + 2 * math.pi * i / n) * r, a, math.sin(roll + 2 * math.pi * i / n) * r)) for i in range(n)])
-        for A, B in zip(rings, rings[1:]):
+        for A, B in zip(rings, rings[1:] + rings[:1] if close == "ring" else rings[1:]):
             for i in range(n):
                 j = (i + 1) % n
                 if len(A) == 1 and len(B) == 1: continue
                 if len(A) == 1: bm.faces.new((A[0], B[i], B[j]))
                 elif len(B) == 1: bm.faces.new((A[i], A[j], B[0]))
                 else: bm.faces.new((A[i], A[j], B[j], B[i]))
-        if close:
+        if close and close != "ring":
             if len(rings[0]) > 1: bm.faces.new(rings[0])
             if len(rings[-1]) > 1: bm.faces.new(rings[-1])
         M = Matrix.Translation(Vector((x + o[0], o[1], z + o[2])))
@@ -130,6 +135,11 @@ class Gun:
         if cap: bm.faces.new(rings[0]); bm.faces.new(rings[-1])
         return self._new(bm, mat, 0, 1, 40)
 
+    def beam(self, a, b, w, h, mat, bev=.0014, seg=2, up=(0, 0, 1)):
+        """A square bar from a to b, w wide and h high."""
+        a, b, up = Vector(a), Vector(b), Vector(up); d = (b - a).normalized(); x = d.cross(up).normalized(); z = x.cross(d); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
+        M = Matrix.Translation((a + b) / 2) @ Matrix((x, d, z)).transposed().to_4x4() @ Matrix.Diagonal((w, (b - a).length, h, 1.0)); bmesh.ops.transform(bm, matrix=M, verts=bm.verts); return self._new(bm, mat, bev, seg)
+
     def rail(self, y0, y1, z, x=0.0, mat="black", w=.0212, up=1):
         """Picatinny rail."""
         self.sect([(x - w * .37, z), (x + w * .37, z), (x + w * .5, z + .0035 * up), (x + w * .37, z + .0058 * up), (x - w * .37, z + .0058 * up), (x - w * .5, z + .0035 * up)][:: up], y0, y1, mat, bev=0)
@@ -152,7 +162,7 @@ class Gun:
         import xatlas
         groups = sorted({o["grp"] for o in self.parts}); names = sorted({o["mat"] for o in self.parts})
         for o in self.parts:
-            if o["bev"] > 0: bl.apply_mod(o, "BEVEL", width=o["bev"], segments=o["seg"], limit_method="ANGLE", angle_limit=math.radians(o["ang"]), harden_normals=False, use_clamp_overlap=True)
+            if o["bev"] > 0: bl.apply_mod(o, "BEVEL", width=o["bev"], segments=1 if o["bev"] < getattr(self, "plain", 0) else o["seg"], limit_method="ANGLE", angle_limit=math.radians(o["ang"]), harden_normals=False, use_clamp_overlap=True)
             bl.apply_mod(o, "TRIANGULATE"); g = o.data.attributes.new("grp", "INT", "FACE"); g.data.foreach_set("value", np.full(len(o.data.polygons), groups.index(o["grp"]), np.int32)); o.data.materials.clear()
             for n in names: o.data.materials.append(self._mat(n))
             o.data.polygons.foreach_set("material_index", np.full(len(o.data.polygons), names.index(o["mat"]), np.int32)); o.data.shade_smooth()

@@ -3,7 +3,7 @@ extends RefCounted
 ## Options, saved in the browser (or user://). Everything is static so any script can read it.
 
 const PATH := "user://horde_settings.cfg"
-const LOOK := 2                      # goes up when the graphics change so much that every phone has to be measured again
+const LOOK := 3                      # goes up when the graphics change so much that every phone has to be measured again
 
 static var quality := 3              # 0 low, 1 medium, 2 high, 3 automatic
 static var auto_level := 1           # what "automatic" currently means

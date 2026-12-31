@@ -72,6 +72,13 @@ class Sculpt:
             d = np.maximum(d, p @ np.asarray(nrm, np.float32) - off)
         self._blend(s, d, k, part, sub)
 
+    def sheet(self, a, b, c, t, k=.02, part=0):
+        """A triangle of skin, t thick on either side."""
+        a, b, c = (np.asarray(q, np.float32) for q in (a, b, c)); s, (x, y, z) = self._box(np.minimum(np.minimum(a, b), c), np.maximum(np.maximum(a, b), c), t + k * 2 + self.h * 2)
+        P = np.stack([x, y, z], -1); e = [(b - a, P - a), (c - b, P - b), (a - c, P - c)]; n = np.cross(b - a, a - c); inside = sum(np.sign((np.cross(u, n) * q).sum(-1)) for u, q in e) >= 2
+        edge = np.min([((u * np.clip((q @ u) / (u @ u + 1e-9), 0, 1)[..., None] - q) ** 2).sum(-1) for u, q in e], 0); flat = (e[0][1] @ n) ** 2 / (n @ n + 1e-12)
+        self._blend(s, np.sqrt(np.where(inside, flat, edge)) - t, k, part)
+
     def mirror_x(self):
         """Copy +x onto -x (the grid must be symmetric)."""
         f = self.d[::-1]

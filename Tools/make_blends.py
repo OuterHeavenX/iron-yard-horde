@@ -55,7 +55,7 @@ def build(kind):
 
 
 CARS = ["sedan", "pickup", "van", "burnt", "bus", "truck"]; HOME = os.path.join(HERE, "..")
-MACHINES = ["ammo", "arc", "barrel", "cell", "core", "crate", "frag", "gunship", "heli", "knife", "launcher", "lmg", "medkit", "mule", "pistol", "pod", "pylon", "relay", "rifle", "shotgun", "smg", "sniper", "turret"]
+MACHINES = ["ammo", "arc", "barrel", "dog", "army_truck", "ironclad", "ironclad_cockpit",  "cell", "core", "crate", "frag", "gunship", "heli", "knife", "launcher", "lmg", "medkit", "mule", "pistol", "pod", "pylon", "relay", "rifle", "shotgun", "smg", "sniper", "turret"]
 
 
 def skin(name, colour, data, metal=False, lacquer=None):
@@ -91,14 +91,14 @@ def vehicle(name):
 
 def machines():
     out = os.path.join(HOME, "Blender", "weapons_and_machines"); os.makedirs(out, exist_ok=True)
-    for n in MACHINES: shutil.copy(os.path.join(HOME, "build", "weapons", n + ".blend"), out)
+    for n in MACHINES: shutil.copy(os.path.join(HOME, "build", "weapons", {"army_truck": "truck", "ironclad": "s9", "ironclad_cockpit": "s9_in"}.get(n, n) + ".blend"), os.path.join(out, n + ".blend"))
     bl.reset(); src = os.path.join(HOME, "Godot", "assets", "gadgets", "hive"); bpy.ops.import_scene.gltf(filepath=src + ".glb"); m = skin("hive", src + "_albedo.png", src + "_nre.png")
     for o in [o for o in bpy.data.objects if o.type == "MESH"]: o.name = "nest"; o.data.materials.clear(); o.data.materials.append(m)
     stage(2.4, 3.4, os.path.join(out, "nest.blend"))
 
 
 if __name__ == "__main__":
-    for k in sys.argv[1:] or ["walker", "runner", "bloater", "brute", "skitter", "stalker", "drifter", "matriarch", "survivor", "cars", "machines"]:
+    for k in sys.argv[1:] or ["walker", "runner", "bloater", "brute", "skitter", "stalker", "drifter", "matriarch", "screamer", "burrower", "harbinger", "survivor", "cars", "machines"]:
         if k == "cars": [vehicle(c) for c in CARS]
         elif k in CARS: vehicle(k)
         elif k == "machines": machines()

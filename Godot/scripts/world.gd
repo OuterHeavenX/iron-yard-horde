@@ -4,7 +4,7 @@ extends Node3D
 
 const HALF := 256.0
 const SUN := Vector3(-0.835, 0.335, -0.436)
-const PAINTED: Array[String] = ["world", "facade", "floor", "ground", "litter", "plant", "grass", "skyline"]     # shaders that use the city's texture layers
+const PAINTED: Array[String] = ["world", "facade", "floor", "ground", "litter", "plant", "grass", "skyline", "base", "small"]     # shaders that use the city's texture layers
 
 var data: Dictionary
 var env: Environment
@@ -194,7 +194,7 @@ func _chunks(told := Callable()) -> void:
 		mi.mesh = load("res://assets/world/%s.res" % f)
 		for i in mi.mesh.get_surface_count():
 			var n: String = (mi.mesh as ArrayMesh).surface_get_name(i)
-			mi.set_surface_override_material(i, mats["skyline" if f == "far" and n == "facade" else n])
+			mi.set_surface_override_material(i, mats["skyline" if f == "far" and n == "facade" else ("small" if n == "solid" and f.ends_with("d") else n)])
 		if f == "far" or f.ends_with("g"):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if f.ends_with("d"):
@@ -246,6 +246,16 @@ func _collision() -> void:
 		var id := body.create_shape_owner(body)
 		body.shape_owner_add_shape(id, shapes[key])
 		body.shape_owner_set_transform(id, Transform3D(Basis(Vector3.UP, b[6]), Vector3(b[0], b[1], b[2])))
+		_owners.append(id)
+		# What a truck can drive over, and the poles it knocks against
+		var tall := float(b[4]) * 2.0
+		var big := maxf(b[3], b[5]) * 2.0
+		var slim := minf(b[3], b[5]) * 2.0
+		if (tall < 1.45 and big < 3.9 and slim < 1.5 or big < 0.8) and maxf(absf(b[0]), absf(b[2])) > 27.0:
+			var c := Vector2i(int(float(b[0]) + HALF) >> 3, int(float(b[2]) + HALF) >> 3)
+			if not _soft.has(c):
+				_soft[c] = []
+			_soft[c].append(_owners.size() - 1)
 	for r in data.ramps:
 		var s := ConvexPolygonShape3D.new()
 		var pts := PackedVector3Array()
@@ -266,6 +276,87 @@ func _collision() -> void:
 		var id := body.create_shape_owner(body)
 		body.shape_owner_add_shape(id, s)
 		body.shape_owner_set_transform(id, Transform3D(Basis.IDENTITY, Vector3(h[0], h[1], h[2])))
+
+
+var _owners := []                  # which collision shape belongs to which of data.boxes
+var _opened := []                  # [shape, [square, height it had] ...]
+
+## The box standing here (a parked car) is gone: nothing to bump into any more, and the walking grid lies flat.
+func open_box(at: Vector3) -> void:
+	for i in data.boxes.size():
+		var b: Array = data.boxes[i]
+		if absf(float(b[0]) - at.x) < 0.06 and absf(float(b[2]) - at.z) < 0.06 and i < _owners.size():
+			var cells := []
+			var r := Vector2(b[3], b[5]).length() + 1.0
+			var cs := cos(b[6])
+			var sn := sin(b[6])
+			for z in range(int(at.z - r + HALF), int(at.z + r + HALF) + 1):
+				for x in range(int(at.x - r + HALF), int(at.x + r + HALF) + 1):
+					var dx := x + 0.5 - HALF - at.x
+					var dz := z + 0.5 - HALF - at.z
+					if absf(dx * cs - dz * sn) < float(b[3]) + 0.3 and absf(dx * sn + dz * cs) < float(b[5]) + 0.3:
+						var o := (z * 512 + x) * 2
+						var y := int(ground(x + 0.5 - HALF, z + 0.5 - HALF) * 100.0) + 2
+						if hgt.decode_s16(o) > y and hgt.decode_s16(o) < y + 340:
+							cells.append([o, hgt.decode_s16(o)])
+							hgt.encode_s16(o, y)
+			body.shape_owner_set_disabled(_owners[i], true)
+			_opened.append([_owners[i], cells])
+			return
+
+
+var _soft := {}                    # 8 m squares -> which of data.boxes in them are light enough to drive through
+var _smashed := {}
+var _flat := PackedVector4Array()  # the last sixteen flattened, for the shader
+var _flat_at := 0
+
+## Drive through the light things around p that `inside` says are in the way. Returns where they stood, and how tall they were.
+func plough(p: Vector3, inside: Callable) -> Array:
+	var out := []
+	var cx := int(p.x + HALF) >> 3
+	var cz := int(p.z + HALF) >> 3
+	for z in range(cz - 1, cz + 2):
+		for x in range(cx - 1, cx + 2):
+			for i: int in _soft.get(Vector2i(x, z), []):
+				if _smashed.has(i):
+					continue
+				var b: Array = data.boxes[i]
+				var at := Vector3(b[0], b[1], b[2])
+				if not inside.call(at, maxf(b[3], b[5])):
+					continue
+				_smashed[i] = true
+				open_box(at)
+				if float(b[4]) < 0.75:
+					var gone := Vector4(at.x, at.z, maxf(b[3], b[5]) + 0.12, at.y - float(b[4]))
+					if _flat.size() < 16:
+						_flat.append(gone)
+					else:
+						_flat[_flat_at] = gone
+						_flat_at = (_flat_at + 1) % 16
+					var all := _flat.duplicate()
+					all.resize(16)
+					mats["small"].set_shader_parameter("smash", all)
+				out.append([at, float(b[4]) * 2.0])
+	return out
+
+
+func close_boxes() -> void:
+	for i in _darkened:
+		var o := i * 8
+		_auras.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(_aura_at[o + 6], _aura_at[o + 7], 1)), Vector3(_aura_at[o], _aura_at[o + 1], _aura_at[o + 2])))
+	_darkened.clear()
+	_smashed.clear()
+	_flat.clear()
+	_flat_at = 0
+	if mats.has("small"):
+		var none := PackedVector4Array()
+		none.resize(16)
+		mats["small"].set_shader_parameter("smash", none)
+	for q: Array in _opened:
+		body.shape_owner_set_disabled(q[0], false)
+		for c: Array in q[1]:
+			hgt.encode_s16(c[0], c[1])
+	_opened.clear()
 
 
 func height(x: float, z: float) -> float:
@@ -360,6 +451,21 @@ func _signs() -> void:
 		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(f[o + 6], f[o + 7], 1)), Vector3(f[o], f[o + 1], f[o + 2])))
 		mm.set_instance_color(i, Color(f[o + 3], f[o + 4], f[o + 5]))
 	_crowd(mm, "aura")
+	_auras = mm
+	_aura_at = f
+
+
+var _auras: MultiMesh
+var _aura_at := PackedFloat32Array()
+var _darkened: Array[int] = []
+
+## Lamps around `at` go out: the car they belonged to is gone.
+func dark(at: Vector3, r: float) -> void:
+	for i in _auras.instance_count:
+		var o := i * 8
+		if absf(_aura_at[o] - at.x) < r and absf(_aura_at[o + 2] - at.z) < r and _aura_at[o + 1] < at.y + 1.8:
+			_auras.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(0, -40, 0)))
+			_darkened.append(i)
 
 
 ## Warm air rising from the drains, and smoke over the fires

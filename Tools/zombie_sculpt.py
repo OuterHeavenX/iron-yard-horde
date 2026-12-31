@@ -44,6 +44,12 @@ KINDS = {
         ("asym/asym-jaw-3-l", 1)],
         skin=[(.46, .44, .40), (.40, .26, .26), (.34, .38, .34)], shirt=None, shirt_hem=0, sleeve=0, pants="cargo", pants_hem=0.30,
         shoes=False, hair=0.0, rib_wound=(1, 1.45), spikes=True, seed=41, eye=(1.0, .25, .1)),
+    # Tall, thin and pale in a hospital gown: screams, and the others come
+    "screamer": dict(macro=("female", "old", 0.22, 0.03, 0.80), morphs=[(EXPR + "mouth-open", 2.3), (EXPR + "mouth-retraction", 1.0),
+        ("cheek/l-cheek-volume-decr", 1.3), ("cheek/r-cheek-volume-decr", 1.3), (EXPR + "neck-platysma", 1.4),
+        (EXPR + "eyebrows-left-down", .5), (EXPR + "eyebrows-right-down", .5)],
+        skin=[(.66, .66, .67), (.47, .42, .50), (.72, .70, .64)], shirt="gown", shirt_hem=0.02, sleeve=0.34, pants=None, pants_hem=0,
+        shoes=False, hair=1.25, long_hair=True, rib_wound=None, throat=True, seed=57, eye=(1.0, .95, .85)),
     # Alive! Somebody to rescue: orange safety vest with reflecting bands, so that nobody shoots them by mistake
     "survivor": dict(macro=("male", "young", 0.56, 0.5, 0.5), morphs=[(EXPR + "mouth-open", .22)], living=True,
         skin=[(.80, .60, .48), (.72, .50, .40), (.84, .65, .53)], shirt="vest", shirt_hem=-0.03, sleeve=0.93, pants="denim", pants_hem=0.03,
@@ -205,6 +211,11 @@ def sculpt(kind, detail=2):
         emis += core[:, None] * srgb((.45, .85, .10)) * .85
         rough = mix(rough, np.full(len(p), .18, np.float32), core)
         disp += .05 * cfg["belly"] * smooth(.33, 0, np.linalg.norm((p - np.array([0, -.16, J["joint-spine-4"][2] + .02])) * np.array([1, .7, 1.05]), axis=1))
+    if cfg.get("throat"):
+        nk = J["joint-neck"]; c = np.array([0, nk[1] - .040, nk[2] + .022]); d = np.linalg.norm((p - c) / np.array([.062, .060, .070]), axis=1)
+        sac = smooth(1.15, .15, d) * smooth(.05, -.03, p[:, 1] - nk[1]); lump = .5 + .5 * (1 - worley(p, 34, seed + 81)); disp += .052 * sac ** .8 * (.8 + .4 * lump)
+        web = smooth(.86, .98, 1 - np.abs(perlin(warp(p, 14, .02, seed), 26, seed + 82)) * 1.7); col = mix(col, srgb((.62, .16, .13)), np.clip(sac * 1.5, 0, 1) * .85); col = mix(col, srgb((.12, .02, .04)), web * sac * .9)
+        core = smooth(.35, .95, sac) * (1 - .7 * web); emis += core[:, None] * srgb((1.0, .22, .16)) * .95; rough = mix(rough, np.full(len(p), .22, np.float32), np.clip(sac * 1.4, 0, 1))
     spikes = []
     if cfg.get("spikes"):
         # Bone tearing out of the shoulders, spine and forearms; swollen right arm
@@ -262,8 +273,8 @@ def sculpt(kind, detail=2):
     waist = J["joint-spine-4"][2] + .015
     ankle = J["joint-l-ankle"][2]
 
-    def garment(name, select, base_off, shape):
-        ob = bl.make_mesh(name, tv, tf)
+    def garment(name, select, base_off, shape, src=None):
+        ob = bl.make_mesh(name, *(src or (tv, tf)))
         bl.apply_mod(ob, "SUBSURF", levels=detail + 1, render_levels=detail + 1)
         p, n = bl.co(ob), bl.normals(ob)
         R = field(p)
@@ -284,6 +295,11 @@ def sculpt(kind, detail=2):
         col = mix(col, srgb((.17, .02, .017)), mask * .9)
         rough = mix(rough, np.full(len(p), .45, np.float32), mask * .7)
         return col, rough
+
+    def gown_cloth(p):
+        """Hospital cotton with a small faded pattern."""
+        u = (np.arctan2(p[:, 0], -p[:, 1]) * .16 / .045) % 1.0; w = (p[:, 2] / .045) % 1.0; dot = (np.hypot(u - .5, w - .5) < .15) & (fbm(p, 50, 2, seed + 109) > -.12)
+        col = np.repeat((.74 + .05 * fbm(p, 30, 2, seed))[:, None], 3, 1) * np.array([.93, 1.0, 1.0]); col = mix(col, np.tile(np.array([.32, .52, .58]), (len(p), 1)), dot * .6); return col, np.full(len(p), .12, np.float32)
 
     if cfg["shirt"]:
         hem = pel + cfg["shirt_hem"]
@@ -338,6 +354,8 @@ def sculpt(kind, detail=2):
                 col = np.repeat((base * (1 - .35 * rib))[:, None], 3, 1) * np.array([.90, .96, 1.0])
                 col = mix(col, np.tile(np.array([.80, .78, .72]), (len(p), 1)), ink * .85)
                 tint = 1 - ink * .8
+            elif cfg["shirt"] == "gown":
+                col, tint = gown_cloth(p); col = srgb(np.clip(col, 0, 1)) * (1 + 1.1 * np.clip(folds, -.35, .25))[:, None]; col, rough = soil(p, col, np.full(len(p), .86, np.float32)); return off, col, rough, tint
             elif cfg["shirt"] == "vest":
                 nk = J["joint-neck"][2]; col = np.repeat((.62 + .05 * fbm(p, 30, 2, seed))[:, None], 3, 1) * np.array([1.0, .98, .95]); tint = np.ones(len(p), np.float32); shx = J["joint-l-shoulder"][0]
                 body = (arm < .42) & (np.abs(p[:, 0]) < shx * .93) & ~((p[:, 1] < 0) & (np.abs(p[:, 0]) < np.clip((p[:, 2] - nk + .20) * .42, 0, 1)))      # open at the neck
@@ -353,6 +371,23 @@ def sculpt(kind, detail=2):
             col, rough = soil(p, col, np.full(len(p), .86, np.float32))
             return off, col, rough, tint
         garment("shirt", sel, .012, shp)
+    if cfg["shirt"] == "gown":
+        knee = J["joint-l-knee"][2]
+        def sel(p, R):
+            jag = .10 * fbm(p * np.array([1, 1, .25]), 11, 3, seed + 121) + .03 * fbm(p, 40, 2, seed + 122); rip = (np.abs(p[:, 0] - .10) < .030 + .16 * smooth(knee + .30, knee - .1, p[:, 2])) & (p[:, 1] < 0) & (p[:, 2] < knee + .30)
+            return (p[:, 2] > knee - .10 + jag) & (p[:, 2] < waist + .10) & ~rip & ~(fbm(warp(p, 9, .03, seed + 5), 7.5, 3, seed + 123) > .33)
+        def shp(p, n, R):
+            a = np.arctan2(p[:, 0], -p[:, 1]); f = np.sin(a * 13 + 3 * fbm(p * np.array([1, 1, .2]), 4, 2, seed + 124)) * smooth(waist, knee, p[:, 2]); off = .016 * f + .006 * fbm(p, 30, 2, seed + 125) - .035 * smooth(waist - .05, knee + .05, p[:, 2])
+            col, tint = gown_cloth(p); col = srgb(np.clip(col, 0, 1)) * (1 + .30 * f)[:, None]; col, rough = soil(p, col, np.full(len(p), .86, np.float32), 1.2); return off, col, rough, tint
+        v, f, _ = h.submesh(["helper-skirt"], W); garment("skirt", sel, .010, shp, (v, f))
+    if cfg.get("long_hair"):
+        def sel(p, R):
+            hx = J["joint-head-2"]; y = p[:, 1] - J["joint-head"][1]; ragged = .22 * ridged(np.stack([np.arctan2(p[:, 0], p[:, 1]) * 5, p[:, 2] * .8, p[:, 0] * 0], 1), 1.6, 2, seed + 131); face = (y < -.010 - .02 * fbm(p, 20, 2, seed)) & (p[:, 2] < hx[2] - .035) & (np.abs(p[:, 0]) < .062)
+            return ~face & (p[:, 2] > hx[2] - .62 + ragged)
+        def shp(p, n, R):
+            a = np.arctan2(p[:, 0], p[:, 1] - J["joint-head"][1]); st = ridged(np.stack([a * 9, p[:, 2] * 1.3, p[:, 0] * 0], 1), 2.4, 3, seed + 133); fine = ridged(np.stack([a * 60, p[:, 2] * 4, p[:, 0] * 0], 1), 1.5, 2, seed + 134)
+            off = -.012 + .020 * (st - .55) + .004 * (fine - .5); col = srgb((.10, .085, .075)) * (.35 + 1.5 * fine * st)[:, None]; return off, col, .46 + .2 * (1 - fine), np.zeros(len(p), np.float32)
+        v, f, _ = h.submesh(["helper-hair"], W); garment("hair", sel, .004, shp, (v, f))
 
     if cfg["pants"]:
         phem = ankle + cfg["pants_hem"]

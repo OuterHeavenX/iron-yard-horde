@@ -63,7 +63,7 @@ def build_zombie(kind, size=1024):
     objs, h, W = zs.sculpt(kind)
     big = kind == "brute"
     print(kind, "sculpt %.0f s" % (time.time() - t), sum(len(o.data.vertices) for o in objs), "verts", flush=True)
-    low = lowpoly.merge_solid(objs, {"shirt": .022, "pants": .026, "shoes": .018}, .0085 if big else .0068)
+    low = lowpoly.merge_solid(objs, {"shirt": .022, "pants": .026, "shoes": .018, "skirt": .018, "hair": .024}, .0085 if big else .0068)
     print("  solid", len(low.data.polygons), flush=True)
     heads, parent, wf = human_rig(h, W)
     p = bl.co(low)
@@ -103,7 +103,7 @@ def finish(kind, low, maps, heads, parent, wf, names, lods, emission_scale=1.0):
 
 if __name__ == "__main__":
     for k in sys.argv[1].split(","):
-        if k in ("walker", "runner", "bloater", "brute", "survivor"):
+        if k in ("walker", "runner", "bloater", "brute", "survivor", "screamer"):
             build_zombie(k)
         else:
             import alien_sculpt

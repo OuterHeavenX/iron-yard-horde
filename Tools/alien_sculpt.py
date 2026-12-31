@@ -82,6 +82,10 @@ VIOLET = dict(chitin=(.12, .10, .17), chitin2=(.22, .17, .31), stripe=(.30, .12,
               flesh2=(.18, .07, .17), glow=(.80, .28, 1.0), eye=(1.0, .75, 1.0))
 QUEEN = dict(chitin=(.12, .09, .13), chitin2=(.27, .17, .22), stripe=(.40, .10, .20), edge=(.66, .55, .58), flesh=(.45, .13, .22),
              flesh2=(.24, .07, .14), glow=(1.0, .30, .55), eye=(1.0, .85, .5))
+ACID = dict(chitin=(.17, .14, .11), chitin2=(.36, .30, .21), stripe=(.24, .34, .10), edge=(.70, .64, .50), flesh=(.46, .22, .20),
+            flesh2=(.24, .10, .13), glow=(.58, 1.0, .14), eye=(.90, 1.0, .40))
+EMBER = dict(chitin=(.10, .11, .16), chitin2=(.21, .21, .30), stripe=(.40, .22, .10), edge=(.62, .57, .52), flesh=(.36, .17, .15),
+             flesh2=(.17, .08, .11), glow=(1.0, .56, .12), eye=(1.0, .92, .55))
 
 
 # --------------------------------------------------------------------------- skitter
@@ -274,6 +278,95 @@ def drifter():
     return s, TEAL, 15, 1.2, names, par, J, seg, dict(tris=3800, lods=(1200, 380), voxel=.0095, ray=.06, grow=[((0, -.60, 1.90), .28, 1.4)])
 
 
+# --------------------------------------------------------------------------- burrower (only what comes out of the ground)
+def burrower():
+    s = Sculpt((-1.30, -2.05, -1.10), (1.30, 1.05, 3.35), .0125); r = np.random.default_rng(8)
+    T = [(0, .30, -1.05), (0, .34, -.35), (0, .38, .35), (0, .34, 1.05), (0, .14, 1.70), (0, -.22, 2.20), (0, -.62, 2.48)]; R = [.40, .44, .45, .42, .38, .33, .27]
+    s.tube(T, R, .10, FL)
+    # Overlapping plates down the back, each with a hooked spine; ribs of soft belly in front
+    A, B = np.array(T), np.array(R); P = np.linspace(.35, 5.6, 9)
+    for i, u in enumerate(P):
+        j = int(u); f = u - j; c = A[j] * (1 - f) + A[j + 1] * f; w = B[j] * (1 - f) + B[j + 1] * f; d = A[j + 1] - A[j]; d /= np.linalg.norm(d); th = np.arctan2(-d[1], d[2])
+        s.ell(tuple(c + d * .02), (w + .085, w + .075, .36), .006, CH, rx(th), shell=.022, clip=[((0, -1, 0), .06), ((0, 0, -1), .10)])
+        back = np.array([0, np.cos(th), np.sin(th)]); q = c + back * (w + .05); s.cone(tuple(q), tuple(q + back * .30 + d * .20), .075, .008, .02, CL)
+        for sx in (-1, 1): q2 = c + back * (w * .80) + np.array([sx * w * .72, 0, 0]); s.cone(tuple(q2), tuple(q2 + back * .16 + d * .14 + [sx * .13, 0, 0]), .050, .006, .02, CL)
+    for i, u in enumerate(np.linspace(.5, 5.4, 15)):
+        j = int(u); f = u - j; c = A[j] * (1 - f) + A[j + 1] * f; w = B[j] * (1 - f) + B[j + 1] * f; d = A[j + 1] - A[j]; d /= np.linalg.norm(d); th = np.arctan2(-d[1], d[2]); fr = -np.array([0, np.cos(th), np.sin(th)])
+        s.ell(tuple(c + fr * w * .42), (w * .80, w * .72, .085), .03, FL, rx(th))
+        if i % 2: [s.ell(tuple(c + fr * w * .86 + np.array([sx * w * .52, 0, 0])), (.050, .040, .055), .012, GL) for sx in (-1, 1)]
+    # The head opens in four, like a flower full of teeth
+    h = np.array([0, -.70, 2.52]); ax = np.array([0, -.94, .34]); ax /= np.linalg.norm(ax); up = np.array([0, .34, .94]); up /= np.linalg.norm(up); rt = np.array([1., 0, 0])
+    s.ell(tuple(h + ax * .02), (.29, .22, .29), .05, CH); s.ell(tuple(h + ax * .20), (.20, .16, .20), .02, GL)
+    names = ["base", "s1", "s2", "s3", "neck", "head"]; par = [-1, 0, 1, 2, 3, 4]; J = [T[1], T[2], T[3], T[4], T[5], tuple(h - ax * .12)]
+    seg = [(T[0], T[1], .30), (T[1], T[2], .32), (T[2], T[3], .32), (T[3], T[4], .30), (T[4], T[5], .26), (tuple(h - ax * .10), tuple(h + ax * .10), .20)]
+    for i in range(4):
+        a = np.pi / 4 + i * np.pi / 2; o = rt * np.cos(a) + up * np.sin(a); t = rt * -np.sin(a) + up * np.cos(a); b = h + o * .19 + ax * .06; m = b + o * .30 + ax * .36; e = b + o * .24 + ax * .84
+        s.tube([tuple(b), tuple(m), tuple(e)], [.115, .120, .020], .03, FL); s.tube([tuple(b + o * .045), tuple(m + o * .050), tuple(e + o * .02)], [.110, .112, .016], .008, CH)
+        s.cone(tuple(m + o * .10), tuple(m + o * .30 - ax * .04), .045, .006, .015, CL); s.cone(tuple(e - ax * .03), tuple(e + ax * .15 - o * .14), .034, .004, .012, CL)
+        for q in np.linspace(.12, .92, 7):
+            c = (b * (1 - q / .5) + m * q / .5) if q < .5 else (m * (1 - (q - .5) / .5) + e * (q - .5) / .5); w = .10 * (1 - .7 * q)
+            for g in (-1, 1): s.cone(tuple(c + t * g * w - o * .05), tuple(c + t * g * w * .8 - o * (.19 - .06 * q) + ax * .02), .022, .003, .006, CL)
+        s.ell(tuple(b * .4 + m * .6 - o * .085), (.050, .050, .050), .015, GL); names.append(f"p{i}"); par.append(5); J.append(tuple(b)); seg.append((tuple(b + (m - b) * .25), tuple(e), .08))
+    # Digging arms
+    for sx, n in ((1, "l"), (-1, "r")):
+        a, b, c, d = (sx * .30, .10, 1.52), (sx * .82, -.02, 2.02), (sx * .98, -.70, 1.72), (sx * .66, -1.38, .92)
+        s.tube([a, b], [.135, .105], .05, FL); s.tube([(sx * .44, .06, 1.72), (sx * .86, -.03, 2.10)], [.100, .125], .012, CH); s.tube([b, c, d], [.105, .085, .008], .02, CL); s.cone((sx * .90, .02, 2.10), (sx * 1.06, .30, 2.42), .060, .006, .02, CL)
+        for q in (.25, .5, .75): m = np.array(c) * (1 - q) + np.array(d) * q; s.cone(tuple(m), tuple(m + np.array([-sx * .05, .14, -.10])), .035, .004, .01, CL)
+        s.tube([(sx * .34, .05, .72), (sx * .66, -.30, .92), (sx * .60, -.62, .50)], [.060, .045, .005], .02, CL); s.tube([(sx * .36, .08, .02), (sx * .70, -.22, .20), (sx * .66, -.52, -.18)], [.060, .045, .005], .02, CL)
+        names += [f"arm1_{n}", f"arm2_{n}"]; par += [3, len(names) - 2]; J += [a, b]; seg += [((sx * .42, .06, 1.66), (sx * .80, -.02, 1.98), .09), ((sx * .90, -.30, 1.92), d, .05)]
+    s.displace(detail(31, 1.6), .08)
+    return s, ACID, 31, 1.6, names, par, J, seg, dict(tris=5200, lods=(1700, 520), voxel=.0125, ray=.09, close=1.5, grow=[((0, -1.05, 2.65), .75, 1.9)])
+
+
+# --------------------------------------------------------------------------- harbinger (flying boss, modelled at a fifth of its size)
+def harbinger():
+    s = Sculpt((-1.98, -1.42, -.42), (1.98, 2.42, 1.46), .0102); r = np.random.default_rng(12)
+    s.ell((0, -.02, .80), (.27, .62, .20), .06, FL); s.ell((0, -.62, .84), (.24, .26, .15), .08, FL)
+    s.tube([(0, .50, .80), (0, 1.05, .79), (0, 1.62, .74), (0, 2.12, .80)], [.17, .105, .058, .022], .08, FL)
+    # Back armour
+    for i, (y, z, rx_, sy) in enumerate([(-.44, .905, .33, .22), (-.20, .930, .375, .23), (.05, .930, .36, .22), (.29, .910, .31, .21), (.51, .885, .25, .19)]):
+        s.ell((0, y, z), (rx_, sy, .135), .006, CH, rx(.20), shell=.016, clip=[((0, 0, -1), .0)]); s.cone((0, y + .10, z + .11), (0, y + .30, z + .27), .040, .005, .015, CL)
+        for sx in (-1, 1): s.ell((sx * (rx_ - .07), y + .09, z + .040), (.030, .045, .022), .008, GL)
+    for i, y in enumerate((.74, .95, 1.16, 1.37, 1.57)): w = .165 - i * .021; s.ell((0, y, .80 - i * .008), (w, .125, w * .82), .005, CH, rx(.22), shell=.012, clip=[((0, 0, -1), .01)]); s.ell((0, y + .11, .80 - i * .01 + w * .55), (.018, .028, .016), .006, GL)
+    s.cone((0, 2.02, .79), (0, 2.38, .98), .030, .004, .01, CL); s.cone((0, 2.02, .79), (0, 2.36, .62), .030, .004, .01, CL); [s.cone((0, 1.98, .79), (sx * .26, 2.32, .80), .026, .004, .01, CL) for sx in (-1, 1)]
+    # Head: a broad shield with a row of eyes, mandibles below
+    s.ell((0, -.84, .90), (.50, .27, .115), .02, CH, rx(-.16)); s.ell((0, -.92, .80), (.27, .20, .10), .03, FL)
+    for sx in (-1, 1):
+        s.cone((sx * .40, -.80, .93), (sx * .84, -.52, 1.12), .090, .008, .03, CH); s.cone((sx * .22, -.72, 1.00), (sx * .38, -.30, 1.26), .060, .006, .02, CH); s.cone((sx * .08, -.68, 1.01), (sx * .12, -.36, 1.24), .042, .005, .02, CH)
+        for x, y, z, q in ((.10, -1.105, .885, .040), (.205, -1.075, .895, .034), (.30, -1.02, .905, .028), (.385, -.945, .915, .022)): s.ell((sx * x, y, z), (q, q, q * .85), .005, EY)
+        s.tube([(sx * .17, -.98, .74), (sx * .30, -1.18, .66), (sx * .20, -1.35, .60), (sx * .05, -1.39, .58)], [.060, .052, .032, .006], .015, CL)
+        for q in (.35, .6, .85): s.cone((sx * (.31 - .10 * q), -1.10 - .22 * q, .64), (sx * (.20 - .10 * q), -1.13 - .23 * q, .63), .018, .003, .006, CL)
+    # The furnace in its belly
+    s.ell((0, -.16, .615), (.185, .27, .12), .02, GL); [s.tube([(sx * .20, y, .70), (sx * .19, y, .58), (sx * .07, y, .505)], [.030, .024, .006], .01, CH) for sx in (-1, 1) for y in (-.34, -.20, -.06, .08)]
+    # Wings: an arm, fingers, and skin between them
+    names, par = ["body", "head", "jaw_l", "jaw_r"], [-1, 0, 1, 1]; J = [(0, 0, .80), (0, -.55, .84), (.17, -.98, .74), (-.17, -.98, .74)]
+    seg = [((0, -.35, .80), (0, .45, .80), .22), ((0, -.75, .86), (0, -.98, .86), .22), ((.27, -1.10, .68), (.10, -1.36, .60), .04), ((-.27, -1.10, .68), (-.10, -1.36, .60), .04)]
+    for sx, n in ((1, "l"), (-1, "r")):
+        m = lambda p: (sx * p[0], p[1], p[2])
+        a, e, t = (.20, -.34, .86), (.98, -.66, 1.02), (1.90, -.12, .92); F = [(1.72, .46, .86), (1.34, .82, .84), (.92, .98, .83), (.50, .82, .82), (.22, .46, .82)]
+        s.tube([m(a), m((.60, -.60, .99)), m(e)], [.115, .085, .072], .04, FL); s.tube([m((.34, -.46, .93)), m((.66, -.63, 1.01)), m((1.00, -.69, 1.05))], [.070, .078, .060], .01, CH); s.tube([m(e), m((1.50, -.50, 1.00)), m(t)], [.066, .042, .008], .02, CH)
+        s.cone(m((.98, -.70, 1.04)), m((1.02, -.98, 1.16)), .046, .005, .015, CL); s.cone(m((1.45, -.52, 1.01)), m((1.58, -.70, 1.08)), .026, .004, .01, CL)
+        ring = [t] + F
+        for q in F[:4]: mid = [(e[k] + q[k]) / 2 + (.045 if k == 2 else 0) for k in range(3)]; s.tube([m(e), m(mid), m(q)], [.044, .028, .006], .012, FL); s.cone(m(q), m((q[0] + .05 * (q[0] - e[0]), q[1] + .14, q[2] - .03)), .014, .003, .006, CL)
+        for p, q in zip(ring, ring[1:]):
+            mid = [(p[k] + q[k]) / 2 * .86 + e[k] * .14 for k in range(3)]; mp = [(e[k] + p[k]) / 2 + (.03 if k == 2 else 0) for k in range(3)]; mq = [(e[k] + q[k]) / 2 + (.03 if k == 2 else 0) for k in range(3)]
+            for tri in ((e, mp, mq), (mp, p, mid), (mp, mid, mq), (mq, mid, q)): s.sheet(*[m(v) for v in tri], .0135, .008, FL)
+        s.sheet(m(e), m(F[4]), m(a), .0135, .01, FL); s.sheet(m(a), m(F[4]), m((.10, .30, .84)), .0135, .01, FL)
+        for i in range(7): u, v = r.uniform(.25, .9), r.uniform(.15, .85); q = [e[k] * (1 - u) + (F[1][k] * (1 - v) + F[3][k] * v) * u for k in range(3)]; w = r.uniform(.020, .042); s.ell(m((q[0], q[1], q[2] + .02)), (w, w, w * .6), .010, GL)
+        # small wings behind
+        b, c = (.16, .36, .84), (.80, .56, .92); s.tube([m(b), m(c)], [.060, .012], .03, CH); s.sheet(m(b), m(c), m((.62, 1.16, .80)), .0125, .008, FL); s.sheet(m(b), m((.62, 1.16, .80)), m((.16, 1.00, .80)), .0125, .008, FL); s.tube([m(b), m((.40, .80, .84)), m((.62, 1.18, .80))], [.030, .020, .005], .01, FL)
+        k = len(names); names += [f"wing1_{n}", f"wing2_{n}", f"hind_{n}"]; par += [0, k, 0]; J += [m(a), m(e), m(b)]
+        seg += [(m((.40, -.40, .94)), m((.90, -.30, .98)), .10), (m((1.12, -.40, 1.0)), m((1.75, .15, .90)), .10), (m((.32, .60, .86)), m((.55, .85, .84)), .08)]
+    k = len(names); names += ["tail1", "tail2", "tail3"]; par += [0, k, k + 1]; J += [(0, .62, .80), (0, 1.12, .79), (0, 1.62, .74)]; seg += [((0, .72, .80), (0, 1.05, .79), .12), ((0, 1.2, .78), (0, 1.55, .75), .08), ((0, 1.7, .75), (0, 2.25, .80), .06)]
+    # Arms that pick things up
+    for i, (x, y) in enumerate(((.17, -.40), (-.17, -.40), (.17, .20), (-.17, .20))):
+        o = np.array([np.sign(x), -.6 if y < 0 else .6, 0]); o /= np.linalg.norm(o); a = np.array([x, y, .66]); b = a + o * .20 + [0, 0, -.34]; c = b + o * .02 + [0, 0, -.40]; d = c - o * .10 + [0, 0, -.22]
+        s.tube([tuple(a), tuple(b), tuple(c)], [.062, .042, .030], .03, FL); s.tube([tuple(a * .7 + b * .3 + o * .02), tuple(b + o * .02)], [.050, .046], .008, CH); s.tube([tuple(c), tuple(d)], [.034, .004], .01, CL); s.cone(tuple(c), tuple(c + o * .12 + [0, 0, -.18]), .026, .003, .01, CL); s.ell(tuple(b * .5 + c * .5 - o * .03), (.018, .018, .03), .006, GL)
+        k = len(names); names += [f"t{i}_0", f"t{i}_1"]; par += [0, k]; J += [tuple(a), tuple(b)]; seg += [(tuple(a * .7 + b * .3), tuple(b * .9 + a * .1), .045), (tuple(b * .85 + c * .15), tuple(d), .03)]
+    s.displace(detail(27, 1.2), .05)
+    return s, EMBER, 27, 1.2, names, par, J, seg, dict(tris=6400, lods=(2400, 800), voxel=.0100, ray=.05, size=2048, grow=[((0, -1.0, .85), .50, 1.45)])
+
+
 # --------------------------------------------------------------------------- matriarch (boss, modelled at 1/3 size)
 def matriarch():
     s = Sculpt((-1.34, -1.42, -.03), (1.34, 1.30, 2.40), .0100)
@@ -365,7 +458,7 @@ def matriarch():
     return s, QUEEN, 27, 1.7, names, par, J, seg, dict(tris=9000, lods=(3600, 1100), voxel=.010, ray=.08, size=2048, grow=[((0, -.98, 1.62), .45, 1.35)])
 
 
-MAKERS = dict(skitter=skitter, stalker=stalker, drifter=drifter, matriarch=matriarch)
+MAKERS = dict(skitter=skitter, stalker=stalker, drifter=drifter, matriarch=matriarch, burrower=burrower, harbinger=harbinger)
 
 
 def seg_weights(names, par, seg, power=5.0):
@@ -390,7 +483,8 @@ def seg_weights(names, par, seg, power=5.0):
 
 
 def high(kind):
-    s, pal, seed, scale, names, par, J, seg, opt = MAKERS[kind]()
+    global LAST
+    s, pal, seed, scale, names, par, J, seg, opt = MAKERS[kind](); LAST = s
     v, f, part = s.mesh()
     ob = bl.make_mesh("high", v, f)
     n = bl.normals(ob)
@@ -401,17 +495,29 @@ def high(kind):
     return ob, names, par, J, seg, opt
 
 
+def closed(s, r):
+    """The sculpt with every gap narrower than about 2 r voxels filled in."""
+    from scipy.ndimage import distance_transform_edt, gaussian_filter, label
+    from skimage.measure import marching_cubes
+    solid = s.d < 0; grown = distance_transform_edt(~solid) < r; lab, _ = label(~grown); grown = lab != lab[0, 0, 0]          # hollows inside count as body
+    shut = distance_transform_edt(grown) > r; f = gaussian_filter((shut | solid).astype(np.float32), .85); v, t, n, _ = marching_cubes(f, .5); return bl.make_mesh("low", v * s.h + s.lo, t)
+
+
 def build(kind):
     from build_creatures import finish
     sc = bl.reset()
     t = time.time()
     ob, names, par, J, seg, opt = high(kind)
     print(kind, "sculpt %.0f s" % (time.time() - t), len(ob.data.vertices), "verts", flush=True)
-    low = ob.copy(); low.data = ob.data.copy()
-    sc.collection.objects.link(low)
-    low.data.remesh_voxel_size = opt["voxel"] * 1.15
-    bl.activate(low)
-    bpy.ops.object.voxel_remesh()
+    if opt.get("close"):
+        # Thin plates over a body leave thousands of tiny tunnels that no reduction can remove: plug them first
+        low = closed(LAST, opt["close"]); bl.activate(low)
+    else:
+        low = ob.copy(); low.data = ob.data.copy()
+        sc.collection.objects.link(low)
+        low.data.remesh_voxel_size = opt["voxel"] * 1.15
+        bl.activate(low)
+        bpy.ops.object.voxel_remesh()
     lowpoly.keep_largest(low)
     p = bl.co(low)
     centre = np.zeros((len(p), 3), np.float32)

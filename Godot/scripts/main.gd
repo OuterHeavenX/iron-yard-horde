@@ -19,6 +19,14 @@ var ordnance: Ordnance
 var pickups: Pickups
 var things: Things
 var missions: Missions
+var base: Base
+var truck: Truck
+var dog: Dog
+var s9: S9
+var medals: Medals
+var loot: Loot
+var toasts: Toasts
+var trophies: Trophies
 var jobs := Jobs.new()
 var progress := Progress.new()
 var ui := CanvasLayer.new()
@@ -70,6 +78,8 @@ var _relay_order: Array = []
 var settling := false              # the shield is still burning the last wave
 var _screen: Array[Label3D] = []
 var _sign: MeshInstance3D
+var watching := false              # a building is going up and you are looking at it
+var siege := false                 # the shield is down
 
 
 var live := false
@@ -108,9 +118,12 @@ func _ready() -> void:
 	add_child(ordnance)
 	pickups = Pickups.new()
 	add_child(pickups)
-	for n: String in ["turret", "heli", "gunship", "pylon", "mule", "pod", "hive", "cell"]:
+	for n: String in ["turret", "heli", "gunship", "pylon", "mule", "pod", "hive", "cell", "truck", "dog"]:
 		await _told(0.76, "Calling in support")
 		Props.make(n).free()
+	await _told(0.79, "Loading weapons")
+	for n: String in Arsenal.ORDER:
+		Props.scene("guns/" + n)
 	await _told(0.80, "Loading weapons")
 	player = Player.new()
 	add_child(player)
@@ -132,10 +145,32 @@ func _ready() -> void:
 	add_child(missions)
 	missions.setup(self)
 	jobs.game = self
+	base = Base.new()
+	add_child(base)
+	base.setup(self)
+	truck = Truck.new()
+	add_child(truck)
+	truck.setup(self)
+	dog = Dog.new()
+	add_child(dog)
+	dog.setup(self)
+	s9 = S9.new()
+	add_child(s9)
+	s9.setup(self)
+	loot = Loot.new()
+	add_child(loot)
+	loot.setup(self)
+	trophies = Trophies.new()
+	add_child(trophies)
+	trophies.setup(self)
+	medals = Medals.new()
+	add_child(medals)
+	medals.setup(self)
 	hud = Hud.new()
 	ui.add_child(hud)
 	hud.setup(self)
 	hud.hide()
+	ui.add_child(s9.glass)
 	if Settings.is_phone():
 		_add_touch()
 	_make_console()
@@ -143,6 +178,9 @@ func _ready() -> void:
 	shop = Shop.new()
 	ui.add_child(shop)
 	shop.setup(self)
+	toasts = Toasts.new()
+	ui.add_child(toasts)
+	toasts.setup(self)
 	menu = Menu.new()
 	ui.add_child(menu)
 	menu.setup(self)
@@ -230,6 +268,9 @@ func _warm_up() -> void:
 				horde.person(Vector3((i - 4) * 1.7, 0, z), 0.0, "idle")
 			else:
 				var f := horde.spawn(kinds[i], Vector3((i - 4) * 1.7, 0, z), {"instant": true})
+				f.under = false
+				f.pos.y = 0.0
+				f.state = Horde.HIT
 				f.ice = 9.0 if i == 1 else 0.0
 				f.elite = "burning" if i == 2 else ""
 	horde.boss = null
@@ -265,6 +306,20 @@ func _warm_up() -> void:
 	fx.trail(at, at + Vector3(1, 0, 0), Color.WHITE)
 	fx.plasma_burst(at, Color.CYAN)
 	fx.mark(at, 1.0, 0, Color.BLACK)
+	s9.sample(Vector3(-15, 0, -46))
+	loot.sample(Vector3(4, 0, -34))
+	fx.coins(at + Vector3(1, 0, 0), 4)
+	base.sample(true)
+	trophies.sample(true)
+	var bench := GunView.new()          # and the gunsmith's table
+	bench.size = Vector2(240, 120)
+	ui.add_child(bench)
+	bench.display("rifle", {"optic": "magnifier"}, Gunsmith.CAMOS.keys()[1])
+	var patch := ColorRect.new()
+	patch.size = Vector2(40, 40)
+	patch.material = ShaderMaterial.new()
+	(patch.material as ShaderMaterial).shader = GunView.SWATCH
+	ui.add_child(patch)
 	for i in 5:
 		await get_tree().process_frame
 	missions.rocks.clear()         # before it lands
@@ -274,13 +329,20 @@ func _warm_up() -> void:
 	add_child(cam)
 	var was := get_viewport().get_camera_3d()
 	cam.make_current()
-	for v: Array in [[Vector3(3, 1.8, -72), Vector3(-14, 4.0, -130)], [Vector3(-52, 1.8, -92), Vector3(-100, 6.0, -112)], [Vector3(16, 10.0, 160), Vector3(0, 9.0, 178)], [Vector3(-104, 3.0, 6), Vector3(-150, -2.0, 10)]]:
+	for v: Array in [[Vector3(3, 1.8, -72), Vector3(-14, 4.0, -130)], [Vector3(-52, 1.8, -92), Vector3(-100, 6.0, -112)], [Vector3(16, 10.0, 160), Vector3(0, 9.0, 178)], [Vector3(-104, 3.0, 6), Vector3(-150, -2.0, 10)],
+			[Vector3(-4, 5.0, 2), Vector3(18, 1.5, -20)], [Vector3(-4, 5.0, 0), Vector3(20, 1.0, 17)], [Vector3(5, 5.0, 2), Vector3(-19, 1.0, 14)]]:
 		cam.look_at_from_position(v[0], v[1])
 		for i in 5:              # the parked cars are sorted every fourth picture
 			await get_tree().process_frame
 	if was:
 		was.make_current()
 	cam.queue_free()
+	bench.queue_free()
+	patch.queue_free()
+	s9.clear()
+	loot.clear()
+	base.sample(false)
+	trophies.sample(false)
 	for p in props:
 		p.queue_free()
 	fx.clear()
@@ -426,8 +488,8 @@ func _input(e: InputEvent) -> void:
 
 func key_name(id: String) -> String:
 	if Settings.pad:
-		return {"shop:armory": "D-PAD LEFT", "shop:gear": "D-PAD UP", "shop:skills": "D-PAD RIGHT", "deploy": "Y", "streak0": "UP", "streak1": "RIGHT", "streak2": "DOWN", "streak3": "LEFT"}.get(id, "")
-	return {"shop:armory": "1", "shop:gear": "2", "shop:skills": "3", "deploy": "ENTER", "streak0": "F", "streak1": "4", "streak2": "5", "streak3": "6"}.get(id, "")
+		return {"shop:armory": "D-PAD LEFT", "shop:gear": "D-PAD UP", "shop:skills": "D-PAD RIGHT", "deploy": "Y", "grenade": "RB", "melee": "R3", "jump": "A", "streak0": "UP", "streak1": "RIGHT", "streak2": "DOWN", "streak3": "LEFT", "use": "X"}.get(id, "")
+	return {"shop:armory": "1", "shop:gear": "2", "shop:skills": "3", "deploy": "ENTER", "grenade": "G", "melee": "V", "jump": "SPACE", "streak0": "F", "streak1": "4", "streak2": "5", "streak3": "6", "use": "E"}.get(id, "")
 
 
 func _actions() -> void:
@@ -447,7 +509,7 @@ func _actions() -> void:
 		e.button_index = m[1]
 		InputMap.action_add_event(m[0], e)
 	# Controllers
-	var pads := {"jump": JOY_BUTTON_A, "crouch": JOY_BUTTON_B, "reload": JOY_BUTTON_X, "swap": JOY_BUTTON_Y, "melee": JOY_BUTTON_RIGHT_STICK, "sprint": JOY_BUTTON_LEFT_STICK, "grenade": JOY_BUTTON_RIGHT_SHOULDER, "ability": JOY_BUTTON_LEFT_SHOULDER,
+	var pads := {"jump": JOY_BUTTON_A, "crouch": JOY_BUTTON_B, "reload": JOY_BUTTON_X, "use": JOY_BUTTON_X, "swap": JOY_BUTTON_Y, "melee": JOY_BUTTON_RIGHT_STICK, "sprint": JOY_BUTTON_LEFT_STICK, "grenade": JOY_BUTTON_RIGHT_SHOULDER, "ability": JOY_BUTTON_LEFT_SHOULDER,
 		"streak_0": JOY_BUTTON_DPAD_UP, "streak_1": JOY_BUTTON_DPAD_RIGHT, "streak_2": JOY_BUTTON_DPAD_DOWN, "streak_3": JOY_BUTTON_DPAD_LEFT, "menu": JOY_BUTTON_START}
 	for a: String in pads:
 		var b := InputEventJoypadButton.new()
@@ -525,8 +587,12 @@ func _torch(dt: float) -> void:
 		want = world.weather.torch()
 	_torch_k = move_toward(_torch_k, want, dt * 6.0)
 	var b := player.camera.global_basis
-	_torch_d = _torch_d.lerp(-b.z, minf(1.0, dt * 22.0)).normalized()
 	var at := player.camera.global_position + b.x * 0.17 - b.y * 0.13
+	if player.ride:                # its headlights
+		b = player.ride.global_basis
+		at = player.ride.global_transform * Vector3(0, 1.3, -2.9)
+		_torch_k = maxf(_torch_k, 1.2)
+	_torch_d = _torch_d.lerp(-b.z, minf(1.0, dt * 22.0)).normalized()
 	RenderingServer.global_shader_parameter_set("torch_pos", Vector4(at.x, at.y, at.z, 38.0))
 	RenderingServer.global_shader_parameter_set("torch_dir", Vector4(_torch_d.x, _torch_d.y, _torch_d.z, _torch_k))
 
@@ -563,6 +629,13 @@ func _process(real: float) -> void:
 	pickups.tick(dt)
 	things.tick(dt)
 	missions.tick(dt)
+	base.tick(dt)
+	truck.tick(dt)
+	dog.tick(dt)
+	s9.tick(dt)
+	medals.tick(dt)
+	loot.tick(dt)
+	trophies.tick(dt)
 	_spin_relay(dt)
 	world.tick(dt)
 	match phase:
@@ -579,6 +652,11 @@ func _process(real: float) -> void:
 func _keys() -> void:
 	if Input.is_action_just_pressed("menu"):
 		pause()
+	if Input.is_action_just_pressed("use"):
+		var can := prompts()
+		if not can.is_empty():
+			prompt(can[0].id)
+			return
 	if phase == Phase.YARD and Settings.pad:
 		if Input.is_action_just_pressed("swap"):
 			begin_wave()
@@ -629,7 +707,13 @@ func title() -> void:
 	pickups.clear()
 	ordnance.clear()
 	streaks.reset()
+	siege = false
 	missions.clear()
+	truck.clear()
+	s9.clear()
+	dog.clear()
+	loot.clear()
+	medals.clear()
 	relay_up = false
 	_show_relay(false)
 	_enter(Phase.TITLE)
@@ -698,6 +782,11 @@ func start_run(from: int, kept := {}) -> void:
 	ordnance.clear()
 	streaks.reset()
 	missions.clear()
+	truck.clear()
+	s9.clear()
+	dog.clear()
+	loot.clear()
+	medals.clear()
 	_new_run_stats()
 	turret_wait = 0.0
 	player.refresh()
@@ -785,6 +874,8 @@ func enter_yard(first := false, kept := {}) -> void:
 		var with := str(kept.get("twist", ""))
 		missions.force(str(kept.mission), with if Missions.TWISTS.has(with) else "")
 	missions.home()
+	truck.home()
+	dog.home()
 	_tell_console()
 	if not first:
 		keep_run(false)
@@ -792,6 +883,12 @@ func enter_yard(first := false, kept := {}) -> void:
 		hud.hint("Nothing gets past the shield. Gear up here, then tap START WAVE" if touch else "Nothing gets past the shield. Gear up with 1 2 3, then press ENTER to start the wave", 12.0)
 	elif first:
 		hud.hint("Night %d: %s" % [int((wave - 1) / 5.0) + 1, str(Weather.NIGHTS[Weather.night_of(wave)].name).capitalize()], 4.0)
+	# Enough scrap for the first building, and never been told
+	if not progress.seen.has("base") and Base.ORDER.any(func(id): return base.can(id)):
+		progress.seen["base"] = 1
+		later(1.6, func():
+			if phase == Phase.YARD:
+				hud.banner("BUILD UP YOUR BASE", "Walk up to a blue outline here in the Yard", UI.CYAN, 4.2, true))
 
 
 ## The screen on the console by the generator: tonight, the wave, and where the relay is.
@@ -848,14 +945,18 @@ func _make_sign() -> void:
 
 
 func _tell_console() -> void:
-	var goal := missions.first()
+	if missions.id == "siege":
+		(_sign.get_child(0) as Label3D).text = "SHIELD FAILING"
+		(_sign.get_child(1) as Label3D).text = "STAY AND DEFEND THE YARD"
+	var goal := missions.first() if missions.id != "siege" else Vector3(0, 0, -30)
 	var gate := _gate_towards(goal)
 	var face := -gate.normalized()
 	_sign.position = gate + face * 0.7 + Vector3(0, 6.5, 0)
 	_sign.rotation.y = atan2(face.x, face.z)
-	(_sign.get_child(0) as Label3D).text = missions.title()
 	(_sign.get_child(0) as Label3D).modulate = missions.color()
-	(_sign.get_child(1) as Label3D).text = "THIS WAY   %d m" % int(gate.distance_to(goal)) if missions.id != "lockout" else "NO WAY BACK FOR %d SECONDS" % missions.need
+	if missions.id != "siege":
+		(_sign.get_child(0) as Label3D).text = missions.title()
+		(_sign.get_child(1) as Label3D).text = "THIS WAY   %d m" % int(gate.distance_to(goal)) if missions.id != "lockout" else "NO WAY BACK FOR %d SECONDS" % missions.need
 	var i := int((wave - 1) / 5.0)
 	_screen[0].text = "NIGHT %d   %s" % [i + 1, Weather.NIGHTS[Weather.night_of(wave)].name]
 	_screen[1].text = "WAVE %d" % wave
@@ -898,7 +999,7 @@ func _yard_tick(dt: float) -> void:
 			out += Vector3(out.z, 0, -out.x).normalized() * randf_range(-9, 9)
 			if world.can_stand(out.x, out.z):
 				horde.spawn("walker" if randf() < 0.8 or wave < 3 else "runner", out)
-	if not player.in_yard:
+	if not player.in_yard and missions.id != "siege":
 		if absf(player.global_position.x) > 28.0 or absf(player.global_position.z) > 28.0:
 			begin_wave()
 
@@ -909,7 +1010,7 @@ func _night(i: int) -> void:
 
 
 func begin_wave() -> void:
-	if phase != Phase.YARD or settling:
+	if phase != Phase.YARD or settling or base.busy():
 		return
 	shop.close()
 	plan = _plan(wave)
@@ -923,12 +1024,16 @@ func begin_wave() -> void:
 	away = false
 	crate_wait = 0.0
 	sfx.play("wave", 0.0, 0.0)
+	_tune_in()
+	if not progress.seen.has("s9_gift"):
+		later(13.0, func(): heavy("The first one is free"))
 	var m: Dictionary = Missions.LIST[missions.id]
 	if missions.id != "uplink":
 		_show_relay(false)
 		_enter(Phase.MISSION)
 		missions.begin()
-		_strays()
+		if missions.id != "siege":
+			_strays()
 		hud.banner("WAVE %d   %s" % [wave, m.name], m.say, m.color, 3.4, true)
 		if missions.twist != "":
 			hud.banner(Missions.TWISTS[missions.twist][0], Missions.TWISTS[missions.twist][1], UI.VIOLET, 2.8)
@@ -968,6 +1073,10 @@ func _plan(w: int) -> Dictionary:
 		mix.drifter = minf(2.6, 0.2 + 0.13 * w)
 	if w >= 7:
 		mix.brute = minf(1.3, 0.12 + 0.05 * w)
+	if w >= 4:
+		mix.screamer = minf(0.8, 0.12 + 0.045 * w)
+	if w >= 6:
+		mix.burrower = minf(1.0, 0.10 + 0.05 * w)
 	var rushes := [0.55] if w < 6 else ([0.34, 0.72] if w < 12 else [0.24, 0.50, 0.78])
 	return {"mix": mix, "rushes": [] if w < 2 else rushes, "floor": int(8 + w * 3.6), "total": int(22 + w * 14 + pow(w, 1.5)), "time": 58.0 + minf(w, 17.0) * 4.0, "surge": 18 + int(w * 5.0), "boss": w % 5 == 0, "brutes": 1 if w in [4, 6] else 0}
 
@@ -980,8 +1089,19 @@ func _pick_kind(mix: Dictionary) -> String:
 	for k: String in mix:
 		r -= mix[k]
 		if r <= 0.0:
-			return k
+			# a few of these at a time are plenty
+			return k if not ENOUGH.has(k) or _how_many(k) < int(ENOUGH[k]) + int(wave / 12.0) else "walker"
 	return "walker"
+
+
+const ENOUGH := {"screamer": 2, "burrower": 3}
+
+func _how_many(kind: String) -> int:
+	var n := 0
+	for f in horde.foes:
+		if f.alive and f.name == kind:
+			n += 1
+	return n
 
 
 func _gate_towards(p: Vector3) -> Vector3:
@@ -1124,22 +1244,47 @@ func _entrance(about: Vector3, near: float, far: float) -> Vector3:
 	return best
 
 
+## Unpack the sounds this wave can need, before it needs them
+func _tune_in() -> void:
+	if progress.base_rank("garage") > 0:
+		sfx.soon("truck")
+	if progress.base_rank("kennel") > 0:
+		sfx.soon("dog")
+	if wave >= 3:
+		sfx.soon("brood")
+	if wave % 5 == 0:
+		sfx.soon("boss")
+		if int(wave / 5.0) % 3 == 2:
+			sfx.soon("sky")
+	if wave % 5 == 0 or not progress.seen.has("s9_gift"):
+		sfx.soon("s9")
+
+
 func _boss_arrives() -> void:
 	var at := _entrance(relay_pos, 48.0, 96.0)
 	if at == Vector3.INF:
 		at = relay_pos + Vector3(50, 0, 0)
-	if int(wave / 5.0) % 2 == 0:
+	var which: String = ["colossus", "matriarch", "harbinger"][int(wave / 5.0) % 3]
+	if which == "colossus":
 		horde.colossus(at)
 	else:
-		horde.spawn("matriarch", at)
-	sfx.play("boss_roar", 0.0, 0.0)
+		horde.spawn(which, at)
+	sfx.play("boss_roar" if which != "harbinger" else "harbinger_roar", 0.0, 0.0)
 	sfx.duck(0.9)
 	player.shake = 0.8
-	if horde.boss.big:
-		hud.banner("THE COLOSSUS", "It jumps. Get out of the ring, then go for the head", UI.RED, 3.4, true)
-	else:
-		hud.banner("THE MATRIARCH", "Her heart glows. Shoot it", UI.VIOLET, 3.4, true)
+	later(8.0, func():
+		if horde.boss and player.alive:
+			heavy("You will need it"))
+	hud.banner(Horde.BOSSES[which][0], {"colossus": "It jumps. Get out of the ring, then go for the head", "matriarch": "Her heart glows. Shoot it", "harbinger": "Look up. Shoot it out of the sky"}[which], Horde.BOSSES[which][1], 3.4, true)
 	world.flash(1.0)
+
+
+## Help from above, on the house: the very first time, and whenever something big turns up
+func heavy(why: String) -> void:
+	if s9.busy() or "s9" in streaks.ready_list or phase in [Phase.TITLE, Phase.YARD, Phase.DEAD]:
+		return
+	progress.seen["s9_gift"] = 1
+	streaks.gift("s9", "HEAVY SUPPORT READY", "%s  -  %s" % [why, "tap it at the top right" if touch else "press F"])
 
 
 func _fall_back(won: bool) -> void:
@@ -1197,6 +1342,7 @@ func _wave_done() -> void:
 	sfx.play("shield", 0.0, 0.0)
 	player.shake = 0.5
 	yard_beam.hide()
+	loot.bring_in()
 	var pay := 1.0 if won else 0.5
 	if missions.twist != "":
 		pay *= 1.3
@@ -1220,6 +1366,10 @@ func _wave_done() -> void:
 		sfx.play("win", -3.0, 0.0)
 		later(1.5, missions.cheer)
 	hud.banner(("WAVE %d CLEARED" % wave if saved == 0 else ("%d PEOPLE SAVED" % saved if saved > 1 else "ONE PERSON SAVED")) if won else "BACK ALIVE", "+%s scrap   +%s XP%s%s" % [UI.n(bonus), UI.n(xp), "   +%d cores" % cores if cores else "", "   %d burnt by the shield" % burnt if burnt > 3 else ""], UI.GREEN, 3.6, true)
+	if won and not medals.scratched and not siege:
+		later(1.0, func(): medals.award("clean"))
+	if saved >= 2 and saved == missions.found:
+		later(1.6, func(): medals.award("home"))
 	missions.over()
 	relay_up = false
 	give_xp(xp)
@@ -1314,6 +1464,10 @@ func hurt_relay(dmg: float) -> void:
 		sfx.play("relay_hurt", 0.0, 0.0)
 		relay_alarm = 1.1
 	fx.part(Fx.ARC, relay_pos + Vector3(randf_range(-0.6, 0.6), randf_range(0.6, 2.4), randf_range(-0.6, 0.6)), Vector3.ZERO, Vector2(1.0, 1.4), 0.12, Color(UI.CYAN, 1.0), true)
+	if relay_hp <= 0.0 and missions.id == "siege":
+		relay_hp = 0.0
+		missions.siege_over(false)
+		return
 	if relay_hp <= 0.0:
 		relay_hp = 0.0
 		relay_up = false
@@ -1372,12 +1526,24 @@ func _on_died(f: Horde.Foe, cause: String, head: bool) -> void:
 	if phase == Phase.TITLE:
 		return
 	var st := f.kind.st
-	var mine := cause in ["gun", "blast", "burn", "arc", "knife"]
+	if cause == "wall" and phase == Phase.YARD:
+		voice(f, "death")          # the guns on the walls keep the gates clear while you are shopping
+		fx.bleed(f.pos, st.alien, 0.7)
+		return
+	var mine := cause in ["gun", "blast", "burn", "arc", "knife", "truck", "s9"]
 	jobs.killed(f, cause, head)
 	run.kills += 1
 	progress.kills += 1
 	if head:
 		run.heads += 1
+		if mine:
+			progress.count("heads")
+	if cause == "truck":
+		progress.count("c_truck")
+	if f.name in ["screamer", "burrower"]:
+		progress.count("f_" + f.name)
+	if Horde.BOSSES.has(f.who()):
+		progress.count("b_" + f.who())
 	var worth := (2.0 if pickups.double > 0.0 else 1.0) * (2.0 if missions.twist == "giants" else 1.0) * (6.0 if f.elite != "" else 1.0) * (9.0 if f.big else 1.0)
 	var xp := int(float(st.xp) * (1.4 if head else 1.0) * worth)
 	var sc := int(ceil(float(st.scrap) * float(progress.mods.scrap) * (1.0 + 0.04 * (wave - 1)) * (1.25 if head else 1.0) * worth))
@@ -1386,16 +1552,27 @@ func _on_died(f: Horde.Foe, cause: String, head: bool) -> void:
 	var ice := f.ice > 0.0
 	if f.pos.distance_to(player.global_position) < 40.0 and not ice:
 		fx.bleed(f.pos, st.alien, 0.7 + float(st.radius))
+	medals.kill(f, cause, head)
+	if cause in ["gun", "arc"] and player.ride == null or cause == "blast" and player.weapon == "launcher":
+		count_gun(player.weapon, head)
+	loot.killed(f, cause)
+	loot.from_kill(f)
 	if mine:
 		hud.kill_ping()
 		hud.points("+%d%s" % [xp, "  HEADSHOT" if head else ""], UI.AMBER if not head else Color(1.0, 0.5, 0.4))
-		streaks.on_kill()
+		if cause == "s9":
+			s9.killed()                # counts for everything but the next reward
+		else:
+			streaks.on_kill()
 		progress.best_streak = maxi(progress.best_streak, streaks.count)
 		player.on_kill()
 		sfx.play("kill", 0.0 if not head else 1.5, 0.08)
 		if head and randf() < float(progress.mods.chain):
 			var at := f.body_pos()
 			later(0.05, func(): blast(at, 3.6, 90.0 * horde.hp_scale * float(progress.mods.blast), "blast"))
+	if cause == "dog":
+		dog.learn(int(ceil(float(st.xp) * 0.4)))
+		progress.count("dog_kills")
 	give_xp(xp)
 	if not ice:
 		voice(f, "death")
@@ -1404,7 +1581,7 @@ func _on_died(f: Horde.Foe, cause: String, head: bool) -> void:
 	elif f.name == "bloater":
 		var at := f.body_pos()
 		later(0.12, func(): _burst(at))
-	elif f.name == "matriarch" or f.big:
+	elif Horde.BOSSES.has(f.who()):
 		_boss_dead(f)
 	elif f.name == "brute":
 		pickups.drop("ammo", f.pos)
@@ -1450,9 +1627,13 @@ func _burst(at: Vector3) -> void:
 func _boss_dead(f: Horde.Foe) -> void:
 	run.bosses += 1
 	progress.bosses += 1
-	hud.banner("MATRIARCH DOWN" if not f.big else "COLOSSUS DOWN", "The swarm has lost its mother" if not f.big else "The ground can rest", UI.VIOLET if not f.big else UI.RED, 3.2, true)
+	var who := f.who()
+	hud.banner(str(Horde.BOSSES[who][0]).trim_prefix("THE ") + " DOWN", {"matriarch": "The swarm has lost its mother", "colossus": "The ground can rest", "harbinger": "The sky is yours again"}[who], Horde.BOSSES[who][1], 3.2, true)
 	pickups.power(f.pos)
-	sfx.play("boss_roar", 0.0, 0.0, 0.84)
+	sfx.play("boss_roar" if who != "harbinger" else "harbinger_hurt", 0.0, 0.0, 0.84)
+	if who == "harbinger":
+		for i in 5:
+			later(0.2 + i * 0.35, func(): fx.explosion(f.body_pos() + fx.rnd(3.0), 6.0, Color(1.0, 0.5, 0.15)))
 	sfx.duck(1.0)
 	for i in 9:
 		later(0.3 + i * 0.22, func(): fx.gib(f.body_pos() + fx.rnd(1.6), true, 1.6))
@@ -1464,6 +1645,7 @@ func _boss_dead(f: Horde.Foe) -> void:
 func blast(at: Vector3, r: float, damage: float, cause: String) -> void:
 	fx.explosion(at, r)
 	things.blast(at, r, damage)
+	horde.brood.shake(at, r, damage)
 	var d := player.global_position.distance_to(at)
 	sfx.play_at("blast", at, 5.0)
 	sfx.duck(clampf(1.0 - d / 26.0, 0.0, 0.85))
@@ -1474,6 +1656,29 @@ func blast(at: Vector3, r: float, damage: float, cause: String) -> void:
 		horde.hurt(f, damage * (0.35 + 0.65 * k), cause, false, dir, 3.0)
 		if cause == "blast" and f.alive:
 			hud.number(f.head_pos(), damage * (0.35 + 0.65 * k), false, false)
+
+
+## A small explosion, from a round that bursts
+func pop(at: Vector3, r: float, damage: float) -> void:
+	fx.explosion(at, r * 0.75)
+	sfx.play_at("blast", at, -3.0, 0.12, 1.45)
+	player.shake = minf(0.5, player.shake + 0.10)
+	things.blast(at, r, damage)
+	for f: Horde.Foe in horde.around(at, r):
+		horde.hurt(f, damage, "blast", false, (f.pos - at).normalized(), 2.0)
+
+
+## Kills with each gun open up its camos.
+func count_gun(id: String, head: bool) -> void:
+	var before := Gunsmith.CAMOS.keys().filter(func(c): return Gunsmith.has_camo(progress, id, c))
+	progress.count("k_" + id)
+	if head:
+		progress.count("h_" + id)
+	for c: String in Gunsmith.CAMOS:
+		if not before.has(c) and Gunsmith.has_camo(progress, id, c):
+			progress.count("camos")
+			toasts.add({"gun": id, "camo": c, "title": Gunsmith.CAMOS[c][0], "sub": "New camo for the %s" % str(Arsenal.LIST[id].name).to_lower(), "color": UI.AMBER, "over": "CAMO UNLOCKED"})
+			sfx.play("loot_2", -2.0, 0.0)
 
 
 func throw_grenade(at: Vector3, vel: Vector3) -> void:
@@ -1526,9 +1731,41 @@ func slam(at: Vector3, r: float, damage: float) -> void:
 		player.velocity += out.normalized() * 9.0 + Vector3.UP * 4.0
 	if relay_up and missions.id != "rescue" and Vector2(relay_pos.x - at.x, relay_pos.z - at.z).length() < r + 1.0:
 		hurt_relay(damage * 1.6)
+	if dog.at.distance_to(at) < r:
+		dog.harm(damage)
 	for q in missions.friends:
 		if q.state == "follow" and q.foe.pos.distance_to(at) < r:
 			missions.hurt_friend(q, damage * 1.2)
+
+
+## She has screamed: another pack is on its way, and all of it runs.
+func called(f: Horde.Foe) -> void:
+	if phase_safe():
+		return
+	var n := mini(5 + int(wave / 2.0), 16)
+	n = mini(n, horde.cap - horde.alive_count)
+	if n > 0 and not plan.is_empty():
+		_pack(n, player.global_position, 16.0, 46.0, 0.3 if relay_up else 0.0, "", 1.0)
+	hud.points("SHE CALLED THEM", UI.RED)
+	sfx.far_off("far_howl", 2.0)
+
+
+## Something comes up through the street and throws you off your feet.
+func burst_up(at: Vector3, r: float, damage: float) -> void:
+	sfx.play_at("burst_up", at, 7.0)
+	sfx.play_at("dig", at, 4.0)
+	fx.dust_ring(at, r * 1.6)
+	fx.mark(at, r * 0.9, 5, Color(0.04, 0.035, 0.03, 0.95), 16.0)
+	for i in 16:
+		fx.part(Fx.CHUNK, at + fx.rnd(0.9) * Vector3(1, 0.2, 1), fx.rnd(4.0) * Vector3(1, 0, 1) + Vector3(0, randf_range(5.0, 10.0), 0), Vector2(randf_range(0.18, 0.4), 0.2), 1.5, Color(0.17, 0.15, 0.13, 1.0), false, Vector3(1, 0, 0))
+	for i in 9:
+		fx.part(Fx.DUST, at + fx.rnd(0.8), fx.rnd(2.0) * Vector3(1, 0, 1) + Vector3(0, randf_range(2.0, 5.0), 0), Vector2(0.9, 3.2), 1.2, Color(0.40, 0.35, 0.29, 0.7))
+	var d := Vector2(player.global_position.x - at.x, player.global_position.z - at.z).length()
+	player.shake = minf(1.0, player.shake + clampf(0.8 - d / 20.0, 0.0, 0.6))
+	if d < r and player.global_position.y < at.y + 1.7 and player.alive:
+		player.take_hit(damage, at, "burrower")
+		var out := (player.global_position - at) * Vector3(1, 0, 1)
+		player.velocity += out.normalized() * 9.0 + Vector3.UP * 6.5
 
 
 func boss_roar(f: Horde.Foe) -> void:
@@ -1627,6 +1864,14 @@ func voice(f: Horde.Foe, what: String) -> void:
 		"matriarch":
 			n = {"shoot": "plasma", "attack": "brute_attack"}.get(what, "elite")
 			db = 6.0
+		"screamer":
+			n = {"attack": "r_attack", "death": "scream_die"}.get(what, "scream_idle")
+		"burrower":
+			n = {"attack": "bur_attack", "death": "bur_death"}.get(what, "bur_idle")
+			db = 3.0
+		"harbinger":
+			n = {"death": "harbinger_hurt"}.get(what, "harbinger_call")
+			db = 7.0
 	# Big ones sound big
 	var deep := 1.0 / lerpf(1.0, f.size, 0.7)
 	if f.name == "bloater" and what != "idle":
@@ -1663,13 +1908,83 @@ func hud_action(id: String) -> void:
 		streaks.use(int(id.trim_prefix("streak")))
 	elif id.begins_with("shop:"):
 		open_shop(id.trim_prefix("shop:"))
+	elif id.begins_with("do:"):
+		prompt(id.trim_prefix("do:"))
 	elif id == "deploy":
 		sfx.play("deploy", 0.0, 0.0)
 		begin_wave()
 
 
+## Something new stands in the Yard.
+func built(id: String) -> void:
+	_tune_in()
+	var r := progress.base_rank(id)
+	player.refresh()
+	missions.home()
+	truck.home()
+	dog.home()
+	hud.banner("%s   LEVEL %d" % [Base.LIST[id].name, r], Base.LIST[id].steps[r - 1], UI.GREEN, 3.0, true)
+	sfx.play("levelup", 0.0, 0.0)
+	missions.cheer()
+
+
+## What you can do right where you stand. It shows up as a button while it lasts, and is gone again when you walk on:
+## [{id, text, icon, color}]
+func prompts() -> Array:
+	var out := []
+	if not player.alive or watching:
+		return out
+	if player.ride:
+		if player.ride == truck and absf(truck.speed) < 9.0:
+			out.append({"id": "getout", "text": "GET OUT", "icon": "exit", "color": UI.AMBER, "low": true})
+		return out
+	if s9.near(player.global_position) and not player.carrying:
+		out.append({"id": "climb", "text": "CLIMB IN", "icon": "s9", "color": UI.AMBER})
+	if truck.near(player.global_position) and not player.carrying:
+		out.append({"id": "drive", "text": "DRIVE", "icon": "wheel", "color": UI.AMBER})
+	if not loot.fresh.is_empty() and not player.in_yard and not player.carrying:
+		out.append({"id": "hold", "text": "EQUIP %s" % Gunsmith.title(loot.fresh), "icon": "gun", "color": Gunsmith.color(loot.fresh)})
+	if dog.near(player.global_position) and dog.foe == null and dog.state != Dog.DOWN and horde.around(player.global_position, 14.0).is_empty():
+		out.append({"id": "pet", "text": "GOOD BOY", "icon": "paw", "color": Color(1.0, 0.62, 0.72)})
+	if phase == Phase.YARD and player.in_yard and not settling:
+		var at := base.near(player.global_position)
+		if at == "wall":
+			out.append({"id": "trophies", "text": "TROPHIES", "icon": "trophy", "color": UI.VIOLET})
+		elif at != "":
+			var r := progress.base_rank(at)
+			var d: Dictionary = Base.LIST[at]
+			if r == 0:
+				out.append({"id": "base:" + at, "text": "BUILD THE %s" % d.name, "icon": "hammer", "color": UI.CYAN})
+			elif at == "shop":
+				out.append({"id": "shop:armory", "text": "GUNSMITH", "icon": "gun", "color": UI.AMBER})
+			elif r < int(d.most):
+				out.append({"id": "base:" + at, "text": "UPGRADE THE %s" % d.name, "icon": "hammer", "color": UI.CYAN})
+	return out
+
+
+func prompt(id: String) -> void:
+	sfx.play("tap")
+	if id.begins_with("base:"):
+		shop.plot = id.trim_prefix("base:")
+		open_shop("base")
+	elif id == "hold":
+		loot.hold_fresh()
+	elif id == "pet":
+		dog.pet()
+	elif id == "climb":
+		s9.enter()
+	elif id == "drive":
+		truck.enter()
+	elif id == "getout":
+		player.ride.leave()
+	elif id == "trophies":
+		open_shop("trophies")
+	elif id.begins_with("shop:"):
+		open_shop(id.trim_prefix("shop:"))
+
+
 func open_shop(tab: String) -> void:
-	if phase != Phase.YARD or settling:
+	if phase != Phase.YARD or settling or base.busy():
 		return
 	if touch:
 		touch.reset()

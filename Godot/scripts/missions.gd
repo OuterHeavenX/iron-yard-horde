@@ -10,6 +10,7 @@ const LIST := {
 	"cells": {"name": "LIGHTNING TOWER", "say": "Carry the power cells to the tower", "icon": "cell", "color": UI.CYAN},
 	"payload": {"name": "SPECIAL DELIVERY", "say": "Walk the bomb to their nest", "icon": "bomb", "color": UI.AMBER},
 	"hunt": {"name": "HUNT", "say": "Three of them are marked. Kill all three", "icon": "skull", "color": UI.RED},
+	"siege": {"name": "SIEGE", "say": "The shield is down. Defend the generator", "icon": "yard", "color": UI.RED},
 	"lockout": {"name": "LOCKED OUT", "say": "The gates jam behind you. Stay alive", "icon": "yard", "color": UI.RED},
 }
 const FIRST := ["uplink", "purge", "rescue", "hunt", "uplink", "payload", "cells", "lockout", "purge", "uplink"]
@@ -74,6 +75,7 @@ var need := 0
 var clock := 0.0
 var note := ""                     # what the top of the screen says
 var _bag: Array = []
+var _planned := 0
 var _last_twist := ""
 var _twist_ago := 1
 var _spawn_wait := 0.0
@@ -82,6 +84,7 @@ var _budget := 0
 var _pack_wait := {}
 
 var friends: Array[Friend] = []
+var found := 0                     # people who are out there in this mission
 var _steps: PackedVector3Array = []    # where you have walked
 var elites: Array[Horde.Foe] = []
 var _elite_wait := {}
@@ -188,9 +191,14 @@ func plan(wave: int) -> void:
 	else:
 		if _bag.is_empty():
 			_bag = ["purge", "rescue", "cells", "payload", "hunt", "lockout", "uplink"]
+			if wave >= 4:
+				_bag.append("siege")
 			_bag.shuffle()
 		# Never the same twice running, and no relay right before a boss, who always fights over one
 		var i := _bag.find_custom(func(k): return k != was and (k != "uplink" or wave % 5 != 4))
+		_planned += 1
+		if _planned == 2 and wave >= 4 and not game.progress.seen.has("siege") and was != "siege":
+			i = _bag.find("siege")                # the first one does not keep you waiting
 		id = _bag.pop_at(i) if i >= 0 else ["purge", "rescue", "cells", "payload", "hunt", "lockout"].filter(func(k): return k != was).pick_random()
 	# A twist about every other wave, from the fourth on
 	twist = ""
@@ -259,6 +267,10 @@ func _place() -> void:
 		"hunt":
 			need = 3
 			sites = _spread(_far_anchor(80.0, 150.0), 3, 55.0, 190.0, 1.4)
+		"siege":
+			need = int(minf(62.0 + 2.5 * w, 110.0))
+			sites = [Vector3(0, 0.35, 0)]
+			twist = "" if twist in ["lowgrav", "meteors"] else twist
 		"lockout":
 			need = int(minf(70.0 + 2.5 * w, 105.0))
 			sites = [game._gate_towards(Vector3(randf_range(-9, 9), 0, randf_range(-9, 9))) * 1.6]
@@ -426,6 +438,7 @@ func begin() -> void:
 	_pack_wait.clear()
 	_apply_twist(true)
 	game.jobs.start_wave()
+	game.medals.start_wave()
 	var hp: float = game.horde.hp_scale
 	match id:
 		"purge":
@@ -472,6 +485,8 @@ func begin() -> void:
 				var kind: String = ["walker", "bloater", "runner"][i] if game.wave < 6 else (["brute", "stalker", "bloater"][i] if game.wave < 12 else ["brute", "stalker", "brute"][i])
 				var f := elite(kind, sites[i], a[i])
 				f.wander = true
+		"siege":
+			_siege_begins()
 		"lockout":
 			pass
 	game.things.stock(_busy_places())
@@ -516,6 +531,7 @@ func _clear_up() -> void:
 	for f in friends:
 		game.horde.friends.erase(f.foe)
 	friends.clear()
+	found = 0
 	for c: Dictionary in cells:
 		c.node.queue_free()
 	cells.clear()
@@ -535,6 +551,11 @@ func _clear_up() -> void:
 
 func clear() -> void:
 	active = false
+	if game.siege:
+		game.siege = false
+		game.horde.open_yard(false)
+		for s in world.shields:
+			s.set_shader_parameter("down", 0.0)
 	_clear_up()
 	_apply_twist(false)
 	twist = ""
@@ -580,6 +601,7 @@ func tick(dt: float) -> void:
 		"payload": _payload(dt)
 		"hunt": _hunt(dt)
 		"lockout": _lockout(dt)
+		"siege": _defend(dt)
 
 
 ## Keeps them coming, from out of sight, near where you are. k: how hard, 0..1; share: how many go for the objective.
@@ -615,7 +637,7 @@ func change(f: Horde.Foe) -> void:
 				f.hp *= 0.55
 				f.max_hp *= 0.55
 		"giants":
-			if f.name != "matriarch" and not f.big and f.elite == "":
+			if not Horde.BOSSES.has(f.who()) and f.elite == "":
 				f.size *= 1.36
 				f.hp *= 1.8
 				f.max_hp *= 1.8
@@ -683,6 +705,7 @@ func nest_down(_t: Things.Thing) -> void:
 # ---------------------------------------------------------------- survivors
 
 func _add_friend(at: Vector3, group: int) -> void:
+	found += 1
 	var f := Friend.new()
 	var p := Vector3(at.x, world.height(at.x, at.z), at.z)
 	f.foe = game.horde.person(p, randf() * TAU, "cower" if randf() < 0.55 else "wave")
@@ -700,7 +723,7 @@ func _remember_steps() -> void:
 
 
 func following() -> int:
-	return friends.reduce(func(n, f): return n + (1 if f.state in ["follow", "down"] else 0), 0)
+	return friends.reduce(func(n, f): return n + (1 if f.state in ["follow", "down", "ride"] else 0), 0)
 
 
 var _free: Array[float] = []       # how far you are with getting each group out, 0..1
@@ -751,6 +774,17 @@ func _rescue(dt: float) -> void:
 		game._fall_back(true)
 
 
+## A place in the back of the truck
+func _seat(f: Friend) -> Vector3:
+	var i := 0
+	for q in friends:
+		if q == f:
+			break
+		if q.state == "ride":
+			i += 1
+	return Vector3(-0.42 if i % 2 == 0 else 0.42, 0.96, 1.05 + 0.85 * int(i / 2.0))
+
+
 ## They get up and come with you.
 func _join(group: int) -> void:
 	var n := 0
@@ -783,7 +817,22 @@ func _live(f: Friend, dt: float) -> void:
 				b.play(b.kind.clips.wave)
 			if d < 30.0:
 				game.horde._turn(b, me, dt * 6.0)
+		"ride":
+			var t: Truck = game.truck
+			if not t.driven or not t.alive:
+				f.state = "follow"
+				b.pos = t.global_transform * Vector3(2.2 * signf(f.side + 0.01), 0, 1.0)
+				f.trail = maxi(0, _steps.size() - 1)
+				return
+			b.pos = t.lean.global_transform * _seat(f)
+			b.yaw = t.rotation.y + PI + (0.5 if f.side > 0.0 else -0.5)
+			b.play(b.kind.clips.cower)
 		"follow":
+			if game.player.ride == game.truck and absf(game.truck.speed) < 9.0 and d < 6.0 and friends.filter(func(q): return q.state == "ride").size() < 4:
+				f.state = "ride"
+				game.sfx.play_at("jump", b.pos, 3.0)
+				game.hud.points("ON BOARD", UI.GREEN)
+				return
 			if f.since > 6.0:
 				f.hp = minf(90.0 + 14.0 * game.wave, f.hp + 12.0 * dt)
 			var goal := me
@@ -888,7 +937,7 @@ func strike_goal(f: Horde.Foe, dmg: float) -> void:
 func brought_home() -> int:
 	var n := 0
 	for f in friends:
-		if f.state in ["follow", "down"] and f.foe.pos.distance_to(game.player.global_position) < 46.0:
+		if f.state in ["follow", "down", "ride"] and f.foe.pos.distance_to(game.player.global_position) < 46.0:
 			n += 1
 	return n
 
@@ -900,7 +949,11 @@ func home(_a := []) -> void:
 	_people.clear()
 	var r := RandomNumberGenerator.new()
 	r.seed = 77
-	var n := mini(game.progress.rescued, 12)
+	var n := mini(game.progress.rescued, 14)
+	# First those who have a job, at their place of work
+	for q: Array in (game.base.posts() if game.base else []):
+		if _people.size() < n:
+			_people.append(game.horde.person(q[0], q[1], "idle"))
 	var tries := 0
 	while _people.size() < n and tries < 500:
 		tries += 1
@@ -912,6 +965,7 @@ func home(_a := []) -> void:
 		for dx in [-1.0, 0.0, 1.0]:
 			for dz in [-1.0, 0.0, 1.0]:
 				ok = ok and world.height(x + dx, z + dz) < 0.35
+		ok = ok and (absf(x - 14.6) > 7.0 or absf(z + 21.2) > 3.6) and (absf(x + 16.6) > 5.6 or absf(z - 20.6) > 3.6) and (absf(x - 14.0) > 10.0 or absf(z - 13.6) > 6.4) and (absf(x + 19.6) > 4.4 or absf(z - 7.2) > 3.0)      # not on the plots
 		for p in _people:
 			ok = ok and p.pos.distance_to(Vector3(x, 0, z)) > 1.3
 		if ok:
@@ -1214,6 +1268,108 @@ func _lockout(dt: float) -> void:
 		_win()
 
 
+# ---------------------------------------------------------------- the siege
+
+const SIDES := ["NORTH", "SOUTH", "WEST", "EAST"]
+var _rushes := []
+var _side := 0
+
+func _siege_begins() -> void:
+	game.siege = true
+	game.progress.seen["siege"] = 1
+	game.horde.open_yard(true)
+	game.relay_pos = Vector3(0, 0.35, 0)
+	game.relay_max *= 1.9
+	game.relay_hp = game.relay_max
+	game.relay_up = true
+	_rushes = [0.16, 0.42, 0.66, 0.84]
+	_side = randi() % 4
+	_spawn_wait = 2.0
+	_event_wait = 9999.0
+	for s in world.shields:
+		s.set_shader_parameter("down", 1.0)
+	game.sfx.play("power_down", 0.0, 0.0)
+	game.later(0.9, func(): game.sfx.play("siren", 0.0, 0.0))
+	world.flash(1.0)
+	game.player.shake = 0.6
+
+
+func _defend(dt: float) -> void:
+	var k := clampf(clock / maxf(1.0, need), 0.0, 1.0)
+	var left := maxf(0.0, need - clock)
+	note = "SHIELD BACK IN  %d:%02d" % [int(left / 60.0), int(fmod(left, 60.0))]
+	var h: Horde = game.horde
+	_spawn_wait -= dt
+	if _spawn_wait <= 0.0:
+		_spawn_wait = randf_range(1.5, 2.6)
+		var want := minf(float(game.plan.floor) * lerpf(0.75, 1.25, k), h.cap * 0.8)
+		var room := int(want) - h.alive_count
+		if room > 0:
+			if randf() < 0.45:
+				_side = randi() % 4
+			_send(mini(clampi(int(ceil(room * 0.6)), 3, 12), h.cap - h.alive_count), _side)
+	if not _rushes.is_empty() and k > float(_rushes[0]):
+		_rushes.pop_front()
+		_side = randi() % 4
+		_send(mini(9 + int(game.wave * 1.1), 24), _side, 0.7)
+		game.hud.banner("%s GATE" % SIDES[_side], "They are breaking in", UI.RED, 2.2, true)
+		game.sfx.play("wave", 0.0, 0.0)
+		if _rushes.size() == 1:
+			var g: Array = world.data.gates[_side]
+			var at: Vector3 = game._spot(Vector3(g[0], 0, g[2]) * 1.8, 2.0, 16.0)
+			if at != Vector3.INF:
+				elite("brute" if game.wave > 7 else "bloater", at, AFFIX.keys().pick_random()).hunts_relay = true
+	if left <= 0.0:
+		siege_over(true)
+
+
+## A pack outside one of the gates; most of them go for the generator.
+func _send(n: int, side: int, quick := 0.25) -> void:
+	var g: Array = world.data.gates[side]
+	var out := Vector3(g[0], 0, g[2])
+	var along := Vector3(out.z, 0, -out.x).normalized()
+	for i in n:
+		var p := out * randf_range(1.55, 2.3) + along * randf_range(-11.0, 11.0)
+		if not world.can_stand(p.x, p.z):
+			p = out * 1.6 + along * randf_range(-4.0, 4.0)
+		var kind: String = game._pick_kind(game.plan.mix)
+		var f: Horde.Foe = game.horde.spawn(kind, p, {"relay": randf() < 0.62 and kind not in ["stalker", "drifter", "screamer", "burrower"], "angry": 0.6})
+		f.alerted = true
+		if f.name == "walker" and randf() < quick:
+			f.speed = randf_range(3.2, 4.8)
+		game.fx.rise(f.pos, f.kind.st.alien)
+
+
+## The shield is back, or there is nothing left that could bring it back.
+func siege_over(won: bool) -> void:
+	if not game.siege:
+		return
+	game.siege = false
+	game.relay_up = false
+	active = false
+	game.horde.open_yard(false)
+	if won:
+		game.progress.count("sieges")
+		if game.relay_hp > game.relay_max * 0.9:
+			game.later(1.4, func(): game.medals.award("wall"))
+	for s in world.shields:
+		s.set_shader_parameter("down", 0.0)
+	game.plan.won = won
+	if not won:
+		game.fx.explosion(Vector3(0, 3.0, 0), 7.0, Color(0.5, 0.85, 1.0))
+		game.sfx.play("relay_lost", 0.0, 0.0)
+		game.player.shake = 1.0
+		var toll := int(game.progress.scrap * 0.12)
+		game.progress.scrap -= toll
+		game.later(1.4, func(): game.hud.points("REPAIRS  -%s" % UI.n(toll), UI.RED))
+	if not game.player.in_yard:
+		var p := Vector3(0, 0.6, 7.5)
+		if maxf(absf(game.player.global_position.x), absf(game.player.global_position.z)) > 26.0:
+			game.player.global_position = p        # you were outside: the blast of light throws you home
+		game.player.in_yard = true
+	game._wave_done()
+
+
 # ---------------------------------------------------------------- surprises
 
 var next_event := ""                # somebody asked for this one
@@ -1481,6 +1637,9 @@ func markers() -> Array:
 							out.append({"at": q.at + Vector3(0, 1.3, 0), "icon": "cell", "color": c})
 					if game.relay_alarm > 0.0:
 						out.append({"at": sites[0] + Vector3(0, 4.2, 0), "icon": "bolt", "color": UI.RED})
+			"siege":
+				if game.relay_alarm > 0.0:
+					out.append({"at": Vector3(0, 6.6, 0), "icon": "yard", "color": UI.RED if int(clock * 5.0) % 2 == 0 else Color.WHITE})
 			"payload":
 				out.append({"at": mule.global_position + Vector3(0, 2.2, 0), "icon": "bomb", "color": c if game.relay_alarm <= 0.0 else UI.RED})
 			"hunt":
@@ -1522,7 +1681,7 @@ func share() -> float:
 	match id:
 		"purge", "hunt", "cells": return float(done) / maxi(1, need)
 		"payload": return gone / maxf(1.0, _path_len[_path_len.size() - 1]) if _path_len.size() > 1 else 0.0
-		"lockout": return clampf(clock / maxf(1.0, need), 0.0, 1.0)
+		"lockout", "siege": return clampf(clock / maxf(1.0, need), 0.0, 1.0)
 	return -1.0
 
 
@@ -1545,5 +1704,6 @@ func next_stop() -> Vector3:
 			return near.call(cells.filter(func(q): return not q.taken).map(func(q): return q.at))
 		"payload": return mule.global_position + (Vector3(3.5, 0, 3.5) if _fuse < 0.0 else (me - mule.global_position).normalized() * 40.0)
 		"hunt": return near.call(elites.filter(func(f): return f.alive).map(func(f): return f.pos + (me - f.pos).normalized() * 8.0))
+		"siege": return Vector3(cos(clock * 0.2) * 7.0, 0, sin(clock * 0.2) * 7.0)
 		"lockout": return sites[0] * 1.9 if not _shut else Vector3(cos(clock * 0.06) * 78.0, 0, sin(clock * 0.06) * 78.0)
 	return me

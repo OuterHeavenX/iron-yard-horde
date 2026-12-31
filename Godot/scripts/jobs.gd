@@ -76,7 +76,7 @@ func did(what: String, n := 1.0) -> void:
 func killed(f: Horde.Foe, cause: String, head: bool) -> void:
 	if id == "":
 		return
-	var mine := cause in ["gun", "blast", "burn", "arc", "knife"]
+	var mine := cause in ["gun", "blast", "burn", "arc", "knife", "truck", "s9"]
 	if not mine:
 		return
 	match id:
@@ -144,8 +144,9 @@ func _check() -> void:
 		game.run.cores += cores
 	result = "+%d SCRAP%s" % [pay, "   +%d CORE" % cores if cores else ""]
 	shown = 4.0
-	game.sfx.play("job", 0.0, 0.0)
-	game.hud.points("JOB DONE  +%d" % pay, UI.GREEN)
+	game.hud.points("+%d SCRAP" % pay, UI.GREEN)
+	game.progress.count("jobs")
+	game.medals.award("bounty")
 	game.give_xp(20 + 8 * game.wave)
 	id = ""
 	wait = randf_range(12.0, 20.0)

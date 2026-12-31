@@ -6,6 +6,7 @@ uniform sampler2D nre_tex : filter_linear_mipmap_anisotropic;
 uniform vec3 glow_tint = vec3(1.0);
 uniform float glow_power = 1.5;
 uniform float hologram = 0.0;
+uniform float dim = 1.0;              // darker paint for the biggest things, which fill the screen
 #include "ambient.gdshaderinc"
 #include "flash.gdshaderinc"
 global uniform sampler2D light_grid : filter_linear, repeat_disable;
@@ -27,6 +28,7 @@ void vertex() {
 }
 void fragment() {
 	vec4 a = texture(albedo_tex, UV);
+	a.rgb *= dim;
 	vec4 q = texture(nre_tex, UV);
 	vec2 t = q.rg * 2.0 - 1.0;
 	vec3 n = normalize(wt * t.x + wb * t.y + wn * sqrt(max(0.0, 1.0 - dot(t, t))));
@@ -41,7 +43,7 @@ void fragment() {
 	float r2 = rough * rough;
 	float d = pow(max(dot(n, h), 0.0), 2.0) * (r2 * r2 - 1.0) + 1.0;
 	vec3 f0 = mix(vec3(0.045), a.rgb, metal);
-	col += f0 * sunc * ndl * min(r2 * r2 / (d * d * (r2 * 4.0 + 2.0) * 0.3 + 0.0001), 16.0);
+	col += f0 * sunc * ndl * min(r2 * r2 / (d * d * (r2 * 4.0 + 2.0) * 0.3 + 0.0001), 5.0);
 	col += sky_mirror(reflect(-v, n), rough * 7.0) * (f0 + (1.0 - rough) * 0.4 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * 1.3;
 	col += a.rgb * (glow_tint * a.a * glow_power + flashes(wp, n, CAMERA_POSITION_WORLD));
 	if (hologram > 0.0) {

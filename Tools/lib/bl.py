@@ -28,7 +28,7 @@ def make_mesh(name, verts, faces, collection=None, smooth=True):
 
 def activate(ob, others=()):
     for o in bpy.context.view_layer.objects:
-        o.select_set(False)
+        if o: o.select_set(False)
     for o in others:
         o.select_set(True)
     ob.select_set(True)

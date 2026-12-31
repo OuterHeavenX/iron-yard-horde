@@ -197,18 +197,30 @@ class Zed:
         return p
 
 
+    def scream(self, t):
+        """Folds up, draws breath, then throws everything back and lets it out."""
+        a = self.stand(14, .04); b = self.stand(38, .17, 0, 0, (-22, 0, 0)); c = self.stand(-6, .05, 0, 0, (-14, 0, 0), (0, .02))
+        for p, l, q in ((a, .06, .08), (b, .10, .10), (c, .14, .26)): self.leg(p, "l", (l, q, 0), 0, 16); self.leg(p, "r", (l, -q, 0), 0, 22)
+        for s in "lr": self.arm(a, s, (.10, .10, -.48), (.3, .8, -.2), (-10, 0, 0)); self.arm(b, s, (-.10, .30, -.20), (.9, .2, -.5), (-60, 0, 0)); self.arm(c, s, (.40, -.24, -.30), (.6, .8, .2), (34, 0, 0))
+        p = keys([(0, a, "io"), (.26, b, "io"), (.32, b, "lin"), (.40, c, "out3"), (.84, c, "lin"), (1, a, "io")], t)
+        if .36 < t < .86: k = 1 - (t - .36) / .6; p.turn("head", 3 * k * sin(t * 160), 6 * k * sin(t * 121), 5 * k * sin(t * 97)); p.turn("spine_03", 2.5 * k * sin(t * 140), 1.5 * k * sin(t * 90), 0)
+        return p
+
+
 def zombie_clips(kind, rig):
     z = Zed(rig, kind)
-    big = kind == "brute"; fat = kind == "bloater"; fast = kind == "runner"
+    big = kind == "brute"; fat = kind == "bloater"; fast = kind == "runner"; tall = kind == "screamer"
     walk = (lambda t: z.walk(t, .92, 16, .35, .15)) if big else (lambda t: z.walk(t, .62, 6, .55, .35)) if fat else z.walk
     ws = {True: 0}
     C = [("idle", z.idle, 2.4, 24, True, 0)]
     if big: C += [("walk", walk, 1.45, 24, True, .92 / .62 / 1.45 * z.k), ("run", lambda t: z.run(t, 1.10, 30, .40), .86, 18, True, 1.10 / .40 / .86 * z.k)]
     elif fat: C += [("walk", walk, 1.30, 22, True, .62 / .62 / 1.30 * z.k), ("run", lambda t: z.walk(t, .80, 12, .7, .1), .92, 18, True, .80 / .62 / .92 * z.k)]
+    elif tall: C += [("walk", lambda t: z.walk(t, .80, 6, .12, .25), 1.30, 24, True, .80 / .62 / 1.30 * z.k), ("run", lambda t: z.run(t, 1.24, 22, .36), .68, 16, True, 1.24 / .36 / .68 * z.k)]
     else: C += [("walk", walk, 1.40, 24, True, .88 / .62 / 1.40 * z.k), ("run", lambda t: z.run(t, 1.16, 36 if fast else 30, .36), .60 if fast else .66, 16, True, 1.16 / .36 / (.60 if fast else .66) * z.k)]
     C += [("attack", z.slam if big else z.attack, 1.55 if big else .95, 24 if big else 18, False, 0), ("attack2", z.attack2, 1.1 if big else .85, 16, False, 0), ("hit", z.hit, .42, 9, False, 0),
           ("death", z.death, 1.15 if big else .95, 24, False, 0), ("death2", z.death2, 1.5 if big else 1.25, 26, False, 0), ("spawn", z.spawn, 1.7, 28, False, 0), ("climb", z.climb, .85, 14, True, 0)]
     if big: C.append(("roar", z.roar, 2.0, 26, False, 0))
+    if tall: C.append(("scream", z.scream, 2.4, 36, False, 0))
     return C
 
 
@@ -429,7 +441,77 @@ def matriarch_clips(kind, rig):
             ("roar", roar, 2.4, 32, False, 0), ("hit", hit, .6, 10, False, 0), ("death", death, 3.0, 44, False, 0), ("spawn", spawn, 2.6, 34, False, 0)]
 
 
-MAKE = dict(walker=zombie_clips, runner=zombie_clips, bloater=zombie_clips, brute=zombie_clips, skitter=skitter_clips, stalker=stalker_clips, drifter=drifter_clips, matriarch=matriarch_clips, survivor=survivor_clips)
+# ------------------------------------------------------------------ burrower: rooted in the ground, so everything is in the trunk
+def burrower_clips(kind, rig):
+    r = rig.rest; I = rig.i; X = {"l": 1, "r": -1}; H = r[I["head"]]
+    def make(lean=(0, 0, 0, 0, 0), side=(0, 0, 0, 0, 0), twist=0, head=(0, 0, 0), open_=.3, z=0, arms=(0, 0, 0), roll=0):
+        """lean / side: degrees for each part of the trunk, bottom to top; + is forward / to its left. open_: 0 shut .. 1 wide."""
+        p = rig.pose(); p.root = np.array([0, 0, z])
+        for i, b in enumerate(("base", "s1", "s2", "s3", "neck")): p.set(b, -lean[i], side[i], twist / 5)
+        p.set("head", -head[0], head[1], head[2] + roll); G = p.G[I["head"]]
+        for i in range(4):
+            b = f"p{i}"; a = np.pi / 4 + i * np.pi / 2; ax = unit((0, -.94, .34)); up = unit((0, .34, .94)); o = np.array([cos(a), 0, 0]) + up * sin(a); d = unit(o * .24 + ax * .84); p.aim(b, d, G @ unit(o * (-.10 + 1.25 * open_) + ax * (1.0 - .55 * open_)))
+        for q in "lr": p.set(f"arm1_{q}", -arms[0], X[q] * arms[1] * .4, X[q] * arms[1]); p.set(f"arm2_{q}", -arms[2], 0, X[q] * arms[1] * .5)
+        return p
+    def idle(t): a = TAU * t; return make([3 * sin(a - i * .7) for i in range(5)], [6 * sin(a * 1 - i * .8 + 1) for i in range(5)], 10 * sin(a), (5 * sin(a + 2), 0, 8 * sin(a + .5)), .32 + .12 * sin(2 * a), 0, (6 * sin(a), 5 * sin(a), 9 * sin(a + 1)))
+    def attack(t):
+        a = idle(0); b = make((-6, -12, -16, -18, -16), head=(20, 0, 0), open_=1.0, arms=(-34, 22, -30)); c = make((10, 22, 30, 26, 14), head=(-26, 0, 0), open_=.95, arms=(46, -10, 34)); d = make((10, 23, 31, 27, 16), head=(-22, 0, 0), open_=.02, arms=(50, -14, 40))
+        return keys([(0, a, "io"), (.38, b, "io"), (.44, b, "lin"), (.56, c, "in_"), (.62, d, "in_"), (.76, d, "lin"), (1, a, "io")], t)
+    def sweep(t):
+        a = idle(0); b = make((4, 8, 10, 6, 2), (-6, -10, -14, -12, -8), -70, (0, 0, -20), .5, 0, (10, 40, -20)); c = make((8, 14, 18, 14, 8), (8, 12, 14, 12, 8), 95, (0, 0, 30), .7, 0, (34, 30, 10))
+        return keys([(0, a, "io"), (.36, b, "io"), (.62, c, "in_"), (.74, c, "lin"), (1, a, "io")], t)
+    def hit(t): k = sin(np.pi * t); return make((-7 * k, -10 * k, -10 * k, -8 * k, -6 * k), (4 * k, 6 * k, 6 * k, 0, 0), 14 * k, (18 * k, 10 * k, 0), .3 + .6 * k)
+    def up(t):            # bursts out, turning like a drill, then opens its jaws
+        k = sm(t / .55); w = 1 - k; return make([-4 * w, -4 * w, -6 * sin(t * 9) * (1 - t), -10 * sin(t * 9 + 1) * (1 - t), -12 * w], (0, 0, 0, 0, 0), 0, (30 * sm((t - .35) / .3) * (1 - sm((t - .75) / .25)), 0, 0), .02 + sm((t - .42) / .2) * (.98 - .66 * sm((t - .8) / .2)), -3.75 * w, (-60 * w, -20 * w, -50 * w), 300 * w)
+    def death(t):
+        a = idle(0); b = make((-10, -18, -22, -20, -14), (6, 10, 12, 8, 4), 40, (34, 20, 30), 1.0, 0, (-40, 40, -40)); c = make((8, 10, -6, -12, 10), (-10, -16, -18, -14, -8), -60, (-10, -20, -30), .7, 0, (20, 50, 10)); d = make((14, 34, 40, 26, 8), (8, 12, 10, 4, 0), 24, (-20, 16, 20), .55, -.35, (30, 60, 30)); e = make((13, 33, 39, 24, 6), (8, 12, 10, 4, 0), 24, (-17, 16, 20), .6, -.35, (28, 62, 28))
+        return keys([(0, a, "io"), (.16, b, "out"), (.34, c, "io"), (.50, b, "io"), (.74, d, "in_"), (.80, e, "out"), (.88, d, "in_"), (1, d, "lin")], t)
+    dive = lambda t: up(1 - t)
+    return [("idle", idle, 2.6, 24, True, 0), ("walk", idle, 1.6, 8, True, 6.5), ("run", idle, 1.6, 8, True, 6.5), ("attack", attack, 1.25, 24, False, 0), ("attack2", sweep, 1.2, 22, False, 0), ("hit", hit, .42, 8, False, 0), ("death", death, 2.0, 34, False, 0), ("spawn", up, 1.3, 26, False, 0), ("dive", dive, .85, 18, False, 0)]
+
+
+# ------------------------------------------------------------------ harbinger: wings, a tail and four arms that pick things up
+def harbinger_clips(kind, rig):
+    r = rig.rest; I = rig.i; X = {"l": 1, "r": -1}
+    def make(flap=(0, 0), sweep=0, z=0, pitch=0, roll=0, yaw=0, tail=(0, 0), head=(0, 0), jaw=0, arms=(0, 0), hind=0, root=(0, 0)):
+        """flap: degrees up at the shoulder and at the elbow. sweep: wings back. arms: (spread, reach down/forward)."""
+        p = rig.pose(); p.root = np.array([root[0], root[1], z]); p.set("body", -pitch, roll, yaw); p.set("head", -head[0], 0, head[1])
+        for q in "lr":
+            x = X[q]; p.set(f"jaw_{q}", 0, 0, -x * jaw); p.R[I[f"wing1_{q}"]] = Rz(np.radians(x * sweep)) @ Ry(np.radians(-x * flap[0])); p.update(); p.R[I[f"wing2_{q}"]] = Rz(np.radians(x * sweep * .9)) @ Ry(np.radians(-x * flap[1])); p.update(); p.set(f"hind_{q}", 0, -x * (flap[0] * .7 + hind), 0)
+        for i in range(3): p.set(f"tail{i + 1}", tail[0] * (.7 + .3 * i), 0, tail[1] * (.7 + .4 * i))
+        for i in range(4):
+            fw = 1 if i < 2 else -1; x = 1 if i % 2 == 0 else -1; p.set(f"t{i}_0", -arms[1] * (1 if fw > 0 else .4), -x * arms[0], 0); p.set(f"t{i}_1", -arms[1] * .8, -x * arms[0] * .6, 0)
+        return p
+    def fly(t, amp=26, bob=.05, pitch=0, sweep=0, w=1):
+        a = TAU * t; return make((amp * sin(a) + 6, amp * .95 * sin(a - .9)), sweep, -bob * sin(a - .5), pitch + 2 * sin(a), 0, 0, (6 * sin(a - 1), 8 * sin(a * w)), (4 * sin(a + 1), 0), 6 + 6 * sin(a), (6 + 5 * sin(a), 10 * sin(a - 1)))
+    idle = lambda t: fly(t, 24, .06)
+    run = lambda t: fly(t, 34, .08, -8, 10)
+    def swoop(t):          # wings folded back, then flung open to pull up
+        a = idle(0); b = make((38, 26), 4, .06, 20, 0, 0, (-10, 0), (-10, 0), 20, (20, -20)); c = make((10, -8), 48, 0, -26, 0, 0, (10, 0), (18, 0), 4, (-6, -60), -10); d = make((46, 34), -6, 0, 26, 0, 0, (-18, 0), (-16, 0), 30, (26, 30), 10)
+        return keys([(0, a, "io"), (.18, b, "io"), (.34, c, "io"), (.66, c, "lin"), (.80, d, "out"), (1, a, "io")], t)
+    def shoot(t):
+        a = idle(0); b = make((30, 20), 6, .05, 16, 0, 0, (-14, 0), (-14, 0), 34, (30, 10)); c = make((4, -10), 0, -.05, 30, 0, 0, (16, 0), (22, 0), 40, (36, 40)); a2 = make((14, 4), 0, 0, 28, 0, 0, (10, 0), (20, 0), 36, (34, 36))
+        return keys([(0, a, "io"), (.30, b, "io"), (.42, c, "out"), (.60, a2, "io"), (.82, c, "io"), (1, a, "io")], t)
+    def lift(t):           # hangs in the air with its arms spread while it holds things up
+        a = TAU * t; return make((18 * sin(2 * a) + 14, 16 * sin(2 * a - .9) + 4), -4, -.03 * sin(2 * a), 14, 0, 0, (4 * sin(a), 10 * sin(a)), (-6 + 4 * sin(a), 0), 30 + 6 * sin(3 * a), (40 + 6 * sin(3 * a), 24))
+    def roar(t):
+        a = idle(0); b = make((-20, -24), 14, -.06, -12, 0, 0, (16, 0), (20, 0), 0, (-10, -20)); c = make((44, 40), -8, .08, 30, 0, 0, (-24, 0), (-30, 0), 46, (44, 30)); p = keys([(0, a, "io"), (.24, b, "io"), (.40, c, "out"), (.80, c, "lin"), (1, a, "io")], t)
+        if .38 < t < .82: p.turn("head", 3 * sin(t * 120), 0, 5 * sin(t * 60))
+        return p
+    def hit(t): k = sin(np.pi * t); return make((24 + 14 * k, 8 + 20 * k), 0, -.05 * k, 12 * k, 14 * k, 8 * k, (-12 * k, 16 * k), (-14 * k, 10 * k), 30 * k, (24 * k, 10))
+    D = make((-20, -34), 22, -.52, -4, 9, 0, (6, 26), (-10, 24), 30, (66, 40), 20)                                 # on the ground, wings spread out flat
+    def down(t):           # knocked out of the sky
+        a = hit(.5); b = make((60, 50), 10, .10, 34, 46, 20, (-20, 20), (-20, 20), 40, (30, 0)); c = make((30, 10), 30, -.30, -30, -24, 0, (20, -20), (10, 0), 20, (20, -20)); e = D.copy(); e.root = D.root + [0, 0, .10]
+        return keys([(0, a, "lin"), (.30, b, "io"), (.66, c, "in_"), (.76, D, "in_"), (.84, e, "out"), (.92, D, "in_"), (1, D, "lin")], t)
+    def stunned(t): a = TAU * t; p = D.copy(); p.turn("head", 6 * sin(a), 0, 8 * sin(a + 1)); p.turn("wing2_l", 0, -5 * sin(2 * a), 0); p.turn("wing2_r", 0, 6 * sin(2 * a + 1), 0); p.turn("tail2", 0, 0, 10 * sin(a)); p.turn("body", 1.5 * sin(2 * a), 0, 0); return p
+    def rise(t): a = idle(0); b = make((52, 44), -4, -.30, 12, 0, 0, (-10, 0), (-20, 0), 40, (30, 10)); c = make((-34, -30), 6, .04, 4, 0, 0, (10, 0), (0, 0), 10, (6, 0)); return keys([(0, D, "lin"), (.24, b, "io"), (.42, c, "in_"), (.66, b.copy(), "io"), (.82, c, "in_"), (1, a, "io")], t)
+    def death(t):
+        a = hit(.5); b = make((58, 60), -6, .12, 40, 20, 30, (-26, 20), (-36, 20), 46, (50, 20)); c = make((20, -40), 30, -.20, -34, -50, 60, (24, -26), (14, 0), 26, (10, -30)); e = make((-24, -40), 30, -.56, -8, 22, 70, (10, 40), (16, 34), 20, (74, 50), 24)
+        return keys([(0, a, "lin"), (.20, b, "io"), (.34, b, "lin"), (.64, c, "in_"), (.74, e, "in_"), (1, e, "lin")], t)
+    return [("idle", idle, 1.7, 24, True, 0), ("walk", idle, 1.5, 24, True, 6.0), ("run", run, 1.05, 20, True, 11.0), ("attack", swoop, 3.0, 40, False, 0), ("shoot", shoot, 2.2, 30, False, 0), ("lift", lift, 2.0, 28, True, 0), ("roar", roar, 2.4, 32, False, 0), ("hit", hit, .5, 9, False, 0), ("down", down, 1.8, 30, False, 0), ("stunned", stunned, 2.2, 24, True, 0), ("rise", rise, 1.8, 28, False, 0), ("death", death, 3.0, 40, False, 0), ("spawn", run, 1.05, 20, False, 0)]
+
+
+MAKE = dict(walker=zombie_clips, runner=zombie_clips, bloater=zombie_clips, brute=zombie_clips, skitter=skitter_clips, stalker=stalker_clips, drifter=drifter_clips, matriarch=matriarch_clips, survivor=survivor_clips, screamer=zombie_clips, burrower=burrower_clips, harbinger=harbinger_clips)
 
 
 def bake(kind):

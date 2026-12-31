@@ -10,8 +10,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "build", "creatures"); DST = os.path.join(HERE, "..", "build", "import"); ART = os.path.join(HERE, "..", "Godot", "assets", "horde")
 os.makedirs(DST, exist_ok=True); os.makedirs(ART, exist_ok=True)
 C = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], np.float32)       # Blender (Z up, faces -Y) -> Godot (Y up, faces +Z)
-SCALE = dict(matriarch=3.1, skitter=1.0)
-KINDS = ["walker", "runner", "bloater", "brute", "skitter", "stalker", "drifter", "matriarch", "survivor"]
+SCALE = dict(matriarch=3.1, skitter=1.0, harbinger=5.2)
+KINDS = ["walker", "runner", "bloater", "brute", "skitter", "stalker", "drifter", "matriarch", "survivor", "screamer", "burrower", "harbinger"]
 index = {}
 for k in KINDS:
     d = np.load(f"{SRC}/{k}.npz"); a = np.load(f"{SRC}/{k}_anim.npz"); s = SCALE.get(k, 1.0)
@@ -33,15 +33,16 @@ for k in KINDS:
     F, B = tex.shape[:2]; put("anim", tex.reshape(F, B * 3, 4))
     # Where the head (and body centre) is in every frame, for hit tests
     names = [str(n) for n in d["names"]]; rest = d["heads"] @ C.T * s
-    hb = names.index("head") if "head" in names else 0; cb = {"human": "spine_02"}.get("human") if "spine_02" in names else {"skitter": "thorax", "stalker": "chest", "drifter": "bell", "matriarch": "chest"}[k]
+    hb = names.index("head") if "head" in names else 0; cb = {"human": "spine_02"}.get("human") if "spine_02" in names else {"skitter": "thorax", "stalker": "chest", "drifter": "bell", "matriarch": "chest", "burrower": "s3", "harbinger": "body"}[k]
     top = d["lod0_pos"] @ C.T * s; bw = d["lod0_bone"][:, 0] == hb
     head_c = (top[bw].min(0) + top[bw].max(0)) / 2; head_r = float(np.linalg.norm(top[bw].max(0) - top[bw].min(0)) / 2 * .72)
     if k == "drifter": head_c = np.array([0, 1.90, .62]); head_r = .24
     if k == "matriarch": hb = names.index("chest"); head_c = np.array([0, 1.30, .50]) * s; head_r = .24 * s      # the glowing heart
+    if k == "harbinger": hb = names.index("body"); head_c = np.array([0, .615, .16]) * s; head_r = .20 * s      # the furnace in its belly
     cbi = names.index(cb); bb = d["lod0_bone"][:, 0] == cbi; body_c = top[bb].mean(0)
     pt = lambda bi, p: (np.einsum("fij,j->fi", R[:, bi], p) + T[:, bi]).astype("<f4")
     put("head", pt(hb, head_c)); put("body", pt(cbi, body_c))
-    clips = {str(n): dict(row=int(i[0]), n=int(i[1]), dur=float(i[2]), loop=int(i[3]), speed=float(i[4]) * s) for n, i in zip(a["names"], a["info"])}
+    clips = {str(n): dict(row=int(i[0]), n=int(i[1]), dur=float(i[2]), loop=int(i[3]), speed=float(i[4]) * (1 if k == "harbinger" else s)) for n, i in zip(a["names"], a["info"])}
     open(f"{DST}/{k}.bin", "wb").write(blob)
     index[k] = dict(parts=parts, lods=lods, bones=B, frames=F, clips=clips, height=float(top[:, 1].max()), head_radius=head_r, head_bone=names.index("head") if "head" in names else -1, bone_names=names,
                     head_rest=[float(x) for x in rest[names.index("neck")]] if "neck" in names else [0, 0, 0])

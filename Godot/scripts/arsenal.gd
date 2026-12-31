@@ -46,13 +46,13 @@ const ELEMENTS := {
 }
 
 
-static func upgrade_cost(id: String, level: int) -> int:
+static func upgrade_cost(id: String, level: int, mods := {}) -> int:
 	var base := 90.0 + float(LIST[id].cost) * 0.12
-	return int(round(base * pow(1.42, level - 1) / 10.0)) * 10
+	return int(round(base * pow(1.42, level - 1) * float(mods.get("price", 1.0)) / 10.0)) * 10
 
 
 ## Stats after upgrades and skills.
-static func tuned(id: String, level: int, mods: Dictionary) -> Dictionary:
+static func tuned(id: String, level: int, mods: Dictionary, item := {}, fitted := {}) -> Dictionary:
 	var w: Dictionary = LIST[id].duplicate()
 	var up := level - 1
 	w.damage = float(w.damage) * (1.0 + 0.15 * up)
@@ -65,6 +65,8 @@ static func tuned(id: String, level: int, mods: Dictionary) -> Dictionary:
 	if w.has("blast"):
 		w.damage = float(w.damage) * float(mods.get("blast", 1.0))
 		w.blast = float(w.blast) * (1.0 + 0.02 * up) * sqrt(float(mods.get("blast", 1.0)))
+	Gunsmith.alter(w, fitted)
+	Gunsmith.enchant(w, item)
 	return w
 
 

@@ -373,6 +373,14 @@ func rise(at: Vector3, alien: bool) -> void:
 		part(DUST, at + rnd(0.5) * Vector3(1, 0, 1), Vector3(0, 0.8, 0) + rnd(0.6), Vector2(0.5, 1.7), 1.1, Color(0.62, 0.22, 0.95, 0.5) if alien else Color(0.30, 0.25, 0.22, 0.65), false, Vector3(0, 0.6, 0), 1.0)
 
 
+## Coins and glitter out of somebody made of gold
+func coins(at: Vector3, n: int) -> void:
+	for i in n:
+		part(CHUNK, at + rnd(0.35), rnd(2.6) + Vector3(0, 3.2, 0), Vector2(0.11, 0.09), _rng.randf_range(0.7, 1.2), Color(1.6, 1.05, 0.30, 1.0), false, Vector3(13, 9, 0), 0.2)
+	for i in n:
+		part(STAR_A, at + rnd(0.5), rnd(1.5) + Vector3(0, 1.0, 0), Vector2(0.22, 0.05), _rng.randf_range(0.3, 0.7), Color(1.0, 0.85, 0.45, 1.0), true)
+
+
 func sparkle(at: Vector3, c: Color, n := 8, speed := 3.0) -> void:
 	for i in n:
 		part(GLOW, at + rnd(0.3), rnd(speed) + Vector3(0, speed * 0.6, 0), Vector2(0.14, 0.02), _rng.randf_range(0.4, 0.9), Color(c, 1.0), true, Vector3(3, 0, 0), 1.0)

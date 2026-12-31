@@ -43,3 +43,32 @@ Everything here is CC0 (public domain). Nobody asks to be named, but they deserv
 - **wind whoosh loop**, SketchMan3: https://opengameart.org/content/wind-whoosh-loop
 - **Zombie / Skeleton / Monster Voice Effects**, ArcadeParty: https://opengameart.org/content/zombie-skeleton-monster-voice-effects
 - **Zombies Sound Pack**, artisticdude: https://opengameart.org/content/zombies-sound-pack
+- **25 CC0 bang / firework SFX**, rubberduck: https://opengameart.org/content/25-cc0-bang-firework-sfx
+- **68 Workshop Sounds**, bart: https://opengameart.org/content/68-workshop-sounds
+- **7 mechanical clicks and buzzes**, qubodup: https://opengameart.org/content/7-mechanical-clicks-and-buzzes
+- **Air whoosh**, pyranostudios: https://opengameart.org/content/air-whoosh
+- **Battle at sea**, Thimras: https://opengameart.org/content/battle-at-sea
+- **Bear Growls**, AntumDeluge: https://opengameart.org/content/bear-growls
+- **Bell dings/chimes**, PWL: https://opengameart.org/content/bell-dingschimes
+- **Car engine Start Up 02**, looneybits: https://opengameart.org/content/car-engine-start-up-02
+- **Car Sound Effects Pack (Low Quality)**, GGBotNet: https://opengameart.org/content/car-sound-effects-pack-low-quality
+- **Cheers**, Nocturnal_Vanguard: https://opengameart.org/content/cheers-0
+- **Crash Collision**, qubodup: https://opengameart.org/content/crash-collision
+- **(defect) motor loop**, qubodup: https://opengameart.org/content/defect-motor-loop
+- **Dog barking mono**, HaelDB: https://opengameart.org/content/dog-barking-mono
+- **Dog Snarl Grunt Grumble**, qubodup: https://opengameart.org/content/dog-snarl-grunt-grumble
+- **Dog sounds**, pauliuw: https://opengameart.org/content/dog-sounds
+- **Doomsday Laser Cannon Sound Effect**, TAD: https://opengameart.org/content/doomsday-laser-cannon-sound-effect
+- **Engine/Mechanic working sound**, jwiese: https://opengameart.org/content/enginemechanic-working-sound
+- **Large Wings Flap**, AntumDeluge: https://opengameart.org/content/large-wings-flap
+- **Mech Stomp / Step Sound**, hc: https://opengameart.org/content/mech-stomp-step-sound
+- **Mechanical Sounds**, BMacZero: https://opengameart.org/content/mechanical-sounds
+- **Metal clang sounds**, bart: https://opengameart.org/content/metal-clang-sounds
+- **Motor Sound Effect**, EZduzziteh: https://opengameart.org/content/motor-sound-effect
+- **racing car engine sound loops**, domasx2: https://opengameart.org/content/racing-car-engine-sound-loops
+- **Robotic Transformations**, Mekaal: https://opengameart.org/content/robotic-transformations
+- **Rocket Engine**, theMinesAreShakin: https://opengameart.org/content/rocket-engine
+- **Rocket launch**, qubodup: https://opengameart.org/content/rocket-launch
+- **Sci-Fi Vehicle Sound**, Ogrebane: https://opengameart.org/content/sci-fi-vehicle-sound
+- **Their Coming (generic horn sound)**, StumpyStrust: https://opengameart.org/content/their-coming-generic-horn-sound
+- **underwater or space engine rumble**, gmason: https://opengameart.org/content/underwater-or-space-engine-rumble

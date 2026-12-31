@@ -9,14 +9,19 @@ uniform float metal_scale = 1.0;
 uniform float glow_scale = 1.0;
 uniform vec3 element = vec3(0.0);        // glow of a fire / cryo / shock mod
 #include "ambient.gdshaderinc"
+#include "camo.gdshaderinc"
 global uniform vec4 vm_state;            // x zoom ratio, y sun reaching you, z flash, w heat
 global uniform vec4 vm_lamps;           // rgb lamps where you stand, a open sky
 varying vec3 wn;
 varying vec3 wt;
 varying vec3 wb;
 varying vec3 vw;
+varying vec3 mp;
+varying vec3 mn;
 
 void vertex() {
+	mp = VERTEX;
+	mn = NORMAL;
 	vec4 v = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	wt = normalize((MODEL_MATRIX * vec4(TANGENT, 0.0)).xyz);
@@ -39,6 +44,10 @@ void fragment() {
 	float metal = q.a * metal_scale;
 	vec3 base = a.rgb;
 	float glow = a.a * glow_scale;
+	vec3 shine = vec3(0.0);
+	if (camo.x > 0.5) {
+		paint(mp, mn, base, rough, metal, shine, a.a);
+	}
 	// sky
 	float open_sky = 0.22 + 0.62 * vm_lamps.a;
 	vec3 lamps = vm_lamps.rgb / (1.0 + vm_lamps.rgb * 0.8);
@@ -61,6 +70,6 @@ void fragment() {
 	// muzzle flash from in front
 	vec3 fwd = -normalize(INV_VIEW_MATRIX[2].xyz);
 	col += (base * 0.8 + f0) * vec3(1.0, 0.72, 0.42) * vm_state.z * max(0.0, dot(n, fwd) * 0.6 + 0.4) * 1.6;
-	col += base * glow * 2.4 + element * smoothstep(0.55, 1.0, 1.0 - max(dot(n, v), 0.0)) * 0.55;
+	col += shine + base * glow * 2.4 + element * smoothstep(0.55, 1.0, 1.0 - max(dot(n, v), 0.0)) * 0.55;
 	ALBEDO = col;
 }

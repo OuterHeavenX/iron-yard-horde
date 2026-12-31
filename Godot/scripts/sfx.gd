@@ -9,6 +9,12 @@ extends Node
 const MAGAZINES := {"pistol": "p", "rifle": "r", "smg": "s", "shotgun": "l", "sniper": "t", "lmg": "l", "launcher": "l", "arc": "l"}
 const FAR := {"far_guns": 3.0, "far_howl": 4.0, "distant": 3.0, "far_siren": 1.2}
 
+## Unpacked, a second of sound takes 0.4 MB. These wait until they are about to be needed: soon("truck")
+const LATER := {
+	"s9": ["s9_"], "truck": ["truck_", "nitro", "skid", "runover", "crash"], "dog": ["dog_"], "sky": ["harbinger_", "wings"],
+	"brood": ["scream", "bur_", "burst_up", "dig", "quake", "rumble"], "boss": ["boss_roar"],
+}
+
 var game: Node
 var streams := {}                 # name -> its versions
 var level := {}                   # name -> dB
@@ -36,6 +42,7 @@ var _levels := {"menu": 0.0, "battle": 0.0}
 var want := {"menu": 0.0, "battle": 0.0}
 var _heart: AudioStreamPlayer
 var _unpack: Array = []
+var _later := {}                  # group -> its sounds, still packed
 
 
 func _ready() -> void:
@@ -51,7 +58,17 @@ func _ready() -> void:
 			v.append(load("res://assets/sfx/%s.wav" % (n if i == 0 else "%s_%d" % [n, i + 1])))
 		streams[n] = v
 		level[n] = float(bank[n][1])
-		_unpack.append_array(v)
+		var group := ""
+		for g: String in LATER:
+			for q: String in LATER[g]:
+				if n.begins_with(q):
+					group = g
+		if group == "":
+			_unpack.append_array(v)
+		else:
+			if not _later.has(group):
+				_later[group] = []
+			_later[group].append_array(v)
 	for i in 20:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -116,6 +133,13 @@ func unpack(most: int) -> bool:
 		if not AudioServer.is_stream_registered_as_sample(s):
 			AudioServer.register_stream_as_sample(s)
 	return not _unpack.is_empty()
+
+
+## These will be needed before long: unpack them now, one with every picture
+func soon(group: String) -> void:
+	if _later.has(group):
+		_unpack.append_array(_later[group])
+		_later.erase(group)
 
 
 func start_ambience() -> void:
@@ -223,7 +247,7 @@ func far_off(n: String, db := 0.0) -> void:
 
 ## Something that keeps humming until stop_hum: a hive, an engine.
 func hum(key: String, n: String, at: Vector3, db := 0.0, pitch := 1.0) -> void:
-	if hush:
+	if hush or not _has(n):
 		return
 	var p: AudioStreamPlayer3D = _loops.get(key)
 	if p == null:
@@ -265,8 +289,19 @@ func _version(n: String) -> AudioStreamWAV:
 	return v[i]
 
 
+func _has(n: String) -> bool:
+	if streams.has(n):
+		return true
+	if OS.is_debug_build() and not _missing.has(n):
+		_missing[n] = true
+		print("[sfx] there is no sound called ", n)
+	return false
+
+var _missing := {}
+
+
 func play(n: String, db := 0.0, jitter := 0.04, pitch := 1.0) -> void:
-	if hush:
+	if hush or not _has(n):
 		return
 	# The same sound twice in a few milliseconds is just louder, so skip it
 	var now := Time.get_ticks_msec()
@@ -282,7 +317,7 @@ func play(n: String, db := 0.0, jitter := 0.04, pitch := 1.0) -> void:
 
 
 func play_at(n: String, at: Vector3, db := 0.0, jitter := 0.06, pitch := 1.0) -> void:
-	if hush:
+	if hush or not _has(n):
 		return
 	if _free.is_empty():
 		return

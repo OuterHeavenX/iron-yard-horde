@@ -29,6 +29,8 @@ varying vec3 lit;
 varying vec3 wpos;
 varying float ice;
 varying float marked;
+varying float gilt;
+global uniform float thermal;              // looking through a heat scope
 
 // One bone at one frame: three rows of its matrix, scaled by weight
 mat4 bone_at(int row, int b, float w) {
@@ -68,6 +70,8 @@ void vertex() {
 	vec4 r1 = m[1];
 	vec4 r2 = m[2];
 	float flags = INSTANCE_CUSTOM.w;
+	gilt = step(8.0, flags);
+	flags -= 8.0 * gilt;
 	marked = step(4.0, flags);
 	flags -= 4.0 * marked;
 	ice = step(2.0, flags);
@@ -145,4 +149,24 @@ void fragment() {
 	EMISSION = base * (lamps * (0.65 + 0.35 * NORMAL.y) + sky * 1.0 + li * 0.72) + wet + (lamps * 0.25 + sky * 0.5) * edge * rim
 		+ tint * marked * (edge * 1.9 + 0.07) * (0.75 + 0.25 * sin(TIME * 5.0 + wpos.y * 3.0))
 		+ a.rgb * n.a * glow_power * (1.0 - 0.75 * ice) + vec3(1.0, 0.75, 0.6) * flash * 0.55 + glow_color * eaten * 4.0;
+	if (gilt > 0.5) {
+		// Turned to gold
+		vec3 g = NORMAL;
+#ifdef NORMAL_MAPS
+		g = normalize(TANGENT * (n.r - 0.5) * 1.6 + BINORMAL * (n.g - 0.5) * 1.6 + NORMAL);
+#endif
+		vec3 up = (INV_VIEW_MATRIX * vec4(g, 0.0)).xyz;
+		vec3 look = normalize(CAMERA_POSITION_WORLD - wpos);
+		vec3 gold = mix(vec3(1.0, 0.50, 0.085), vec3(1.0, 0.80, 0.36), edge) * (0.72 + 0.5 * dot(a.rgb, vec3(0.33)));
+		float sun = pow(max(dot(up, normalize(normalize(vec3(-0.835, 0.335, -0.436)) + look)), 0.0), 60.0);
+		ALBEDO = gold * 0.14;
+		ROUGHNESS = 0.25;
+		EMISSION = gold * (sky_mirror(reflect(-look, up), 2.4) * 1.05 + sky_ambient(up) * 0.22 + lamps * 0.55 + li * 0.45 + sun_tone * sun * 1.5 + 0.04) + glow_color * eaten * 3.0;
+	}
+	if (thermal > 0.01) {
+		float h = clamp(dot(a.rgb, vec3(0.9)) + 0.75 * pow(clamp(dot(NORMAL, VIEW), 0.0, 1.0), 1.6), 0.0, 1.0);
+		vec3 warm = mix(vec3(0.42, 0.02, 0.05), vec3(1.0, 0.26, 0.015), smoothstep(0.05, 0.45, h));
+		EMISSION = mix(EMISSION, mix(warm, vec3(1.0, 0.72, 0.16), smoothstep(0.45, 0.95, h)) * 2.1, thermal);
+		ALBEDO *= 1.0 - thermal;
+	}
 }

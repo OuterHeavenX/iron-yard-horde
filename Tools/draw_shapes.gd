@@ -5,12 +5,13 @@ extends SceneTree
 
 const ICONS := ["uav", "freeze", "strike", "sentry", "drive", "heli", "jugger", "gunship", "nuke", "scrap", "core", "relay", "nest", "person", "cell", "bolt", "bomb", "pod", "bag", "cross", "yard", "skull"]
 const TOUCH := ["melee", "grenade", "bullet", "scope", "jump", "crouch", "reload", "swap", "pause"]
+const MORE := ["hammer", "truck", "paw", "trophy", "medal", "gun", "wheel", "exit", "heart", "fist", "rocket", "s9", "lock", "tick", "flame", "scream", "wing", "car", "clock", "crown", "tent", "arrows", "worm", "eye"]
 const CELL := 192               # an icon; drawn with a radius of 78
 const BIG := 256                # a disc or a ring; radius 120
 const RINGS := [0.028, 0.042, 0.062, 0.095, 0.14]
 const OVER := 4                 # drawn this much larger, then shrunk: soft edges
 
-var sheet := Image.create_empty(2048, 1024, false, Image.FORMAT_RGBA8)
+var sheet := Image.create_empty(2048, 1408, false, Image.FORMAT_RGBA8)
 var todo: Array = []
 var view := SubViewport.new()
 var pen: Pen
@@ -25,7 +26,9 @@ class Pen extends Node2D:
 		var kind: String = job[0]
 		if job[1] == CELL:
 			var at := Vector2.ONE * CELL * OVER * 0.5
-			if kind in ICONS:
+			if kind in MORE:
+				tool.more(self, kind, at, 78.0 * OVER, Color.WHITE)
+			elif kind in ICONS:
 				tool.icon(self, kind, at, 78.0 * OVER, Color.WHITE)
 			else:
 				tool._icon(self, kind, at, 78.0 * OVER, Color.WHITE)
@@ -45,8 +48,9 @@ class Pen extends Node2D:
 
 
 func _initialize() -> void:
-	for i in (ICONS + TOUCH).size():
-		todo.append([(ICONS + TOUCH)[i], CELL, Vector2i(i % 10 * CELL, i / 10 * CELL)])
+	# Four rows of ten, then the discs and rings, then more rows
+	for i in (ICONS + TOUCH + MORE).size():
+		todo.append([(ICONS + TOUCH + MORE)[i], CELL, Vector2i(i % 10 * CELL, i / 10 * CELL + (256 if i >= 40 else 0))])
 	todo.append(["disc", BIG, Vector2i(0, 768)])
 	for i in RINGS.size():
 		todo.append(["ring%.3f" % RINGS[i], BIG, Vector2i((i + 1) * BIG, 768)])
@@ -77,7 +81,7 @@ func _process(_dt: float) -> bool:
 			sheet.blit_rect(out, Rect2i(0, 0, j[1], j[1]), j[2])
 		if todo.is_empty():
 			sheet.save_png(ProjectSettings.globalize_path("res://assets/ui/shapes.png"))
-			print("shapes.png: ", (ICONS + TOUCH).size(), " icons")
+			print("shapes.png: ", (ICONS + TOUCH + MORE).size(), " icons")
 			return true
 		view.size = Vector2i.ONE * int(todo[0][1]) * OVER
 		pen.job = todo[0]
@@ -249,3 +253,136 @@ func _icon(q_: CanvasItem, kind: String, c: Vector2, r: float, col: Color) -> vo
 		"pause":
 			q_.draw_rect(Rect2(c + Vector2(-r * 0.5, -r * 0.6), Vector2(r * 0.32, r * 1.2)), col)
 			q_.draw_rect(Rect2(c + Vector2(r * 0.18, -r * 0.6), Vector2(r * 0.32, r * 1.2)), col)
+
+
+func _poly(c: CanvasItem, at: Vector2, r: float, a: Array, col: Color) -> void:
+	var p := PackedVector2Array()
+	for i in range(0, a.size(), 2):
+		p.append(at + Vector2(a[i], a[i + 1]) * r)
+	c.draw_colored_polygon(p, col)
+
+
+func _path(c: CanvasItem, at: Vector2, r: float, a: Array, col: Color, w: float) -> void:
+	var p := PackedVector2Array()
+	for i in range(0, a.size(), 2):
+		p.append(at + Vector2(a[i], a[i + 1]) * r)
+	c.draw_polyline(p, col, w)
+	for q in p:
+		c.draw_circle(q, w * 0.5, col)
+
+
+## The second set: the base, the truck, the dog, trophies.
+func more(c: CanvasItem, kind: String, at: Vector2, r: float, col: Color) -> void:
+	var w := maxf(2.0, r * 0.15)
+	var hole := Color(0, 0, 0, 0.88)
+	match kind:
+		"hammer":
+			_path(c, at, r, [-0.55, 0.80, 0.22, -0.12], col, w * 1.5)
+			_poly(c, at, r, [-0.22, -0.52, 0.12, -0.92, 0.84, -0.22, 0.62, 0.02, 0.44, -0.06, 0.26, 0.10], col)
+		"truck":
+			_poly(c, at, r, [-0.98, -0.42, 0.18, -0.42, 0.18, 0.40, -0.98, 0.40], col)
+			_poly(c, at, r, [0.28, -0.18, 0.66, -0.18, 0.96, 0.10, 0.96, 0.40, 0.28, 0.40], col)
+			for x: float in [-0.60, 0.60]:
+				c.draw_circle(at + Vector2(x, 0.44) * r, r * 0.27, hole)
+				c.draw_circle(at + Vector2(x, 0.44) * r, r * 0.19, col)
+		"paw":
+			c.draw_circle(at + Vector2(0, 0.34) * r, r * 0.42, col)
+			c.draw_circle(at + Vector2(-0.24, 0.50) * r, r * 0.28, col)
+			c.draw_circle(at + Vector2(0.24, 0.50) * r, r * 0.28, col)
+			for q: Vector2 in [Vector2(-0.70, -0.06), Vector2(-0.28, -0.52), Vector2(0.28, -0.52), Vector2(0.70, -0.06)]:
+				c.draw_circle(at + q * r, r * 0.22, col)
+		"trophy":
+			_poly(c, at, r, [-0.52, -0.85, 0.52, -0.85, 0.44, -0.10, 0.20, 0.22, -0.20, 0.22, -0.44, -0.10], col)
+			c.draw_arc(at + Vector2(-0.52, -0.46) * r, r * 0.28, PI * 0.5, PI * 1.5, 16, col, w)
+			c.draw_arc(at + Vector2(0.52, -0.46) * r, r * 0.28, -PI * 0.5, PI * 0.5, 16, col, w)
+			_poly(c, at, r, [-0.11, 0.18, 0.11, 0.18, 0.11, 0.58, -0.11, 0.58], col)
+			_poly(c, at, r, [-0.48, 0.58, 0.48, 0.58, 0.48, 0.88, -0.48, 0.88], col)
+		"medal":
+			_poly(c, at, r, [-0.55, -0.95, -0.12, -0.95, 0.14, -0.20, -0.24, -0.08], col)
+			_poly(c, at, r, [0.55, -0.95, 0.12, -0.95, -0.14, -0.20, 0.24, -0.08], col)
+			c.draw_circle(at + Vector2(0, 0.38) * r, r * 0.56, hole)
+			c.draw_circle(at + Vector2(0, 0.38) * r, r * 0.50, col)
+			_star(c, at + Vector2(0, 0.38) * r, r * 0.32, hole)
+		"gun":
+			_poly(c, at, r, [-0.98, -0.36, 0.98, -0.36, 0.98, -0.12, 0.30, -0.12, 0.22, 0.10, -0.10, 0.10, -0.24, 0.62, -0.58, 0.62, -0.44, 0.04, -0.70, 0.02, -0.98, 0.26], col)
+			_poly(c, at, r, [0.02, 0.10, 0.28, 0.10, 0.36, 0.56, 0.12, 0.56], col)
+		"wheel":
+			c.draw_arc(at, r * 0.80, 0, TAU, 48, col, w * 1.5)
+			c.draw_circle(at, r * 0.22, col)
+			for a: float in [PI * 0.5, PI * 1.12, PI * 1.88]:
+				c.draw_line(at, at + Vector2.from_angle(a) * r * 0.78, col, w * 1.4)
+		"exit":
+			_path(c, at, r, [0.10, -0.82, -0.72, -0.82, -0.72, 0.82, 0.10, 0.82], col, w)
+			_path(c, at, r, [-0.24, 0, 0.74, 0], col, w * 1.2)
+			_path(c, at, r, [0.40, -0.38, 0.80, 0, 0.40, 0.38], col, w * 1.2)
+		"heart":
+			c.draw_circle(at + Vector2(-0.38, -0.28) * r, r * 0.42, col)
+			c.draw_circle(at + Vector2(0.38, -0.28) * r, r * 0.42, col)
+			_poly(c, at, r, [-0.76, -0.10, 0, -0.30, 0.76, -0.10, 0, 0.82], col)
+		"fist":
+			for i in 4:
+				_poly(c, at, r, [-0.70 + i * 0.36, -0.66, -0.40 + i * 0.36, -0.66, -0.40 + i * 0.36, 0.06, -0.70 + i * 0.36, 0.06], col)
+			_poly(c, at, r, [-0.86, 0.14, 0.68, 0.14, 0.60, 0.62, 0.36, 0.90, -0.50, 0.90, -0.78, 0.56], col)
+		"rocket":
+			_poly(c, at, r, [0.86, -0.86, 0.80, -0.26, 0.10, 0.44, -0.44, -0.10, 0.26, -0.80], col)
+			_poly(c, at, r, [-0.36, -0.20, -0.86, 0.06, -0.52, 0.20], col)
+			_poly(c, at, r, [0.20, 0.36, -0.06, 0.86, -0.20, 0.52], col)
+			_poly(c, at, r, [-0.40, 0.18, -0.18, 0.40, -0.80, 0.80], col)
+			c.draw_circle(at + Vector2(0.38, -0.38) * r, r * 0.14, hole)
+		"s9":
+			_poly(c, at, r, [-0.58, -0.62, 0.58, -0.62, 0.76, -0.10, 0.52, 0.56, -0.52, 0.56, -0.76, -0.10], col)
+			_poly(c, at, r, [-0.44, -0.16, 0.44, -0.16, 0.34, 0.10, -0.34, 0.10], hole)
+			_poly(c, at, r, [-0.98, -0.88, -0.66, -0.88, -0.66, -0.34, -0.98, -0.34], col)
+			_poly(c, at, r, [0.98, -0.88, 0.66, -0.88, 0.66, -0.34, 0.98, -0.34], col)
+			_poly(c, at, r, [-0.36, 0.64, 0.36, 0.64, 0.24, 0.92, -0.24, 0.92], col)
+		"lock":
+			c.draw_arc(at + Vector2(0, -0.20) * r, r * 0.40, PI, TAU, 24, col, w * 1.3)
+			_poly(c, at, r, [-0.62, -0.18, 0.62, -0.18, 0.62, 0.80, -0.62, 0.80], col)
+			c.draw_circle(at + Vector2(0, 0.24) * r, r * 0.14, hole)
+			_poly(c, at, r, [-0.07, 0.28, 0.07, 0.28, 0.07, 0.56, -0.07, 0.56], hole)
+		"tick":
+			_path(c, at, r, [-0.72, 0.04, -0.20, 0.56, 0.76, -0.58], col, w * 1.9)
+		"flame":
+			_poly(c, at, r, [0.06, -0.96, 0.56, -0.20, 0.66, 0.30, 0.40, 0.76, 0, 0.92, -0.40, 0.76, -0.66, 0.30, -0.52, -0.14, -0.26, 0.10, -0.24, -0.42], col)
+			_poly(c, at, r, [0.04, 0.00, 0.30, 0.38, 0.20, 0.68, 0, 0.78, -0.22, 0.66, -0.26, 0.36], hole)
+		"scream":
+			c.draw_circle(at + Vector2(-0.34, 0) * r, r * 0.52, col)
+			_poly(c, at, r, [-0.24, -0.08, 0.24, -0.30, 0.24, 0.42, -0.24, 0.22], hole)
+			for q: float in [0.50, 0.78]:
+				c.draw_arc(at + Vector2(-0.10, 0) * r, r * (q + 0.24), -0.62, 0.62, 18, col, w)
+		"wing":
+			_poly(c, at, r, [-0.10, 0.66, -0.96, -0.30, -0.60, -0.36, -0.50, -0.70, -0.24, -0.46, 0, -0.86, 0.24, -0.46, 0.50, -0.70, 0.60, -0.36, 0.96, -0.30, 0.10, 0.66], col)
+			c.draw_circle(at + Vector2(0, 0.06) * r, r * 0.17, hole)
+		"car":
+			_poly(c, at, r, [-0.60, -0.10, -0.40, -0.52, 0.40, -0.52, 0.60, -0.10], col)
+			_poly(c, at, r, [-0.92, -0.04, 0.92, -0.04, 0.96, 0.40, -0.96, 0.40], col)
+			for x: float in [-0.56, 0.56]:
+				c.draw_circle(at + Vector2(x, 0.42) * r, r * 0.25, hole)
+				c.draw_circle(at + Vector2(x, 0.42) * r, r * 0.17, col)
+		"clock":
+			c.draw_arc(at, r * 0.82, 0, TAU, 48, col, w)
+			_path(c, at, r, [0, -0.48, 0, 0.04, 0.34, 0.26], col, w)
+		"crown":
+			_poly(c, at, r, [-0.88, -0.52, -0.40, 0.02, 0, -0.74, 0.40, 0.02, 0.88, -0.52, 0.68, 0.44, -0.68, 0.44], col)
+			_poly(c, at, r, [-0.68, 0.54, 0.68, 0.54, 0.68, 0.76, -0.68, 0.76], col)
+		"tent":
+			_poly(c, at, r, [0, -0.82, 0.96, 0.72, -0.96, 0.72], col)
+			_poly(c, at, r, [0, -0.10, 0.36, 0.72, -0.36, 0.72], hole)
+		"arrows":
+			for q: float in [-0.62, 0.0, 0.62]:
+				_path(c, at, r, [-0.30 + q, -0.55, 0.16 + q, 0, -0.30 + q, 0.55], col, w * 1.2)
+		"worm":
+			_path(c, at, r, [-0.10, 0.86, -0.34, 0.40, -0.10, -0.02, 0.10, -0.30], col, w * 3.4)
+			_poly(c, at, r, [0.02, -0.34, 0.06, -0.92, 0.32, -0.52, 0.78, -0.66, 0.52, -0.28, 0.80, 0.02, 0.34, -0.06], col)
+			_path(c, at, r, [-0.86, 0.88, 0.70, 0.88], col, w * 0.8)
+		"eye":
+			_poly(c, at, r, [-0.96, 0, -0.50, -0.44, 0, -0.58, 0.50, -0.44, 0.96, 0, 0.50, 0.44, 0, 0.58, -0.50, 0.44], col)
+			c.draw_circle(at, r * 0.34, hole)
+			c.draw_circle(at, r * 0.16, col)
+
+
+func _star(c: CanvasItem, at: Vector2, r: float, col: Color) -> void:
+	var p := PackedVector2Array()
+	for i in 10:
+		p.append(at + Vector2.from_angle(-PI * 0.5 + PI * i / 5.0) * r * (1.0 if i % 2 == 0 else 0.42))
+	c.draw_colored_polygon(p, col)

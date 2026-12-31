@@ -125,6 +125,24 @@ func _use(kind: String) -> void:
 				game.horde.hurt(f, amount if f != game.horde.boss else minf(amount, f.max_hp * 0.1), "blast", false, (f.pos - at).normalized(), 5.0)
 
 
+## Could you use one of these now?
+func wanted(kind: String) -> bool:
+	var p: Player = game.player
+	match kind:
+		"ammo": return p.needs_ammo()
+		"health": return p.health < p.max_health - 1.0
+		"nade": return p.grenades < int(game.progress.mods.nades)
+		"core": return true
+	return false
+
+
+## The dog has brought it.
+func fetch(i: Item) -> void:
+	_take(i)
+	i.node.queue_free()
+	items.erase(i)
+
+
 func tick(dt: float) -> void:
 	_since_power += dt
 	if double > 0.0:

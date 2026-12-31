@@ -47,6 +47,7 @@ var skills := {}
 var gear := {}
 var weapons := {"pistol": {"level": 1, "element": ""}, "rifle": {"level": 1, "element": ""}}
 var loadout := ["rifle", ""]
+var finds := {}                    # special guns you have picked up: weapon -> [{"id", "r" rarity, "p" perks, "s" power, "u" number}]
 var best_wave := 0
 var kills := 0
 var runs := 0
@@ -54,6 +55,11 @@ var best_streak := 0
 var bosses := 0
 var seen_intro := false
 var rescued := 0                   # people living in the Yard because of you
+var base := {}                     # what stands in the Yard (Base.LIST): building -> level
+var seen := {}                     # what the game has shown you before
+var dog := {"level": 1, "xp": 0}   # what Rusty has learnt
+var trophies: Array = []           # the ones you have earned (Trophies.LIST)
+var counts := {}                   # how often you have done what, for the trophies
 var kept_run := {}                 # the run as it was when you were last back in the Yard: wave, streak and so on (main.gd, keep_run)
 var mods := {}
 
@@ -85,6 +91,27 @@ func gear_rank(id: String) -> int:
 	return int(gear.get(id, 0))
 
 
+func count(what: String, n := 1) -> int:
+	counts[what] = int(counts.get(what, 0)) + n
+	return counts[what]
+
+
+func base_rank(id: String) -> int:
+	return int(base.get(id, 0))
+
+
+## Everybody you save takes a job, one in every building in turn; a building has one for each of its levels.
+func crew(id: String) -> int:
+	var left := rescued
+	var got := 0
+	for round_ in 4:
+		for b: String in Base.ORDER:
+			if base_rank(b) > round_ and left > 0:
+				left -= 1
+				got += 1 if b == id else 0
+	return got
+
+
 func value(id: String, r := -1) -> int:
 	var k := rank(id) if r < 0 else r
 	var v := int(SKILLS[id][4]) * k
@@ -108,7 +135,7 @@ func learn(id: String) -> bool:
 ## Everything you have learnt and are wearing, boiled down to multipliers.
 func recalc() -> void:
 	mods = {
-		"health": 100.0 + value("vital") + 12.0 * gear_rank("helmet"),
+		"health": (100.0 + value("vital") + 12.0 * gear_rank("helmet")) * (1.0 + 0.10 * base_rank("med") + 0.02 * crew("med")),
 		"armour": (1.0 - 0.05 * rank("skin")) * (1.0 - 0.05 * gear_rank("vest")),
 		"speed": 1.0 + 0.04 * rank("fleet") + 0.03 * gear_rank("boots"),
 		"reload": 1.0 + 0.08 * rank("rapid") + 0.04 * gear_rank("gloves"),
@@ -119,20 +146,21 @@ func recalc() -> void:
 		"blood": 0.09 * rank("blood"),
 		"chain": 0.14 * rank("chain"),
 		"sprint": 1.0 + 0.3 * rank("lungs"),
-		"heal_wait": 4.2 - 0.5 * rank("lungs"),
+		"heal_wait": 4.2 - 0.5 * rank("lungs") - (1.0 if base_rank("med") >= 2 else 0.0),
 		"leech": float(rank("leech")),
-		"revives": rank("wind"),
+		"revives": rank("wind") + (1 if base_rank("med") >= 3 else 0),
 		"relay": 1.0 + 0.22 * rank("relay"),
 		"scrap": (1.0 + 0.14 * rank("scav")) * (1.0 + 0.01 * mini(rescued, 25)),
 		"nades": 2 + rank("nades"),
 		"ammo": 1.0 + 0.18 * rank("ammo") + 0.10 * gear_rank("pack"),
 		"streak": 1.0 - 0.07 * rank("streak"),
+		"price": 1.0 - 0.08 * base_rank("shop") - 0.02 * crew("shop"),
 	}
 
 
 func save() -> void:
 	var text := JSON.stringify({"v": 1, "stamp": Time.get_unix_time_from_system(), "xp": xp, "level": level, "ap": ap, "scrap": scrap, "cores": cores, "skills": skills, "gear": gear,
-		"weapons": weapons, "loadout": loadout, "best_wave": best_wave, "kills": kills, "runs": runs, "best_streak": best_streak, "bosses": bosses, "seen_intro": seen_intro, "rescued": rescued, "run": kept_run})
+		"weapons": weapons, "finds": finds, "loadout": loadout, "best_wave": best_wave, "kills": kills, "runs": runs, "best_streak": best_streak, "bosses": bosses, "seen_intro": seen_intro, "rescued": rescued, "base": base, "seen": seen, "counts": counts, "trophies": trophies, "dog": dog, "run": kept_run})
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(text)
@@ -164,7 +192,23 @@ func load_saved() -> bool:
 			gear[k] = clampi(int(d.gear[k]), 0, GEAR_MAX)
 	for k: String in d.get("weapons", {}):
 		if Arsenal.LIST.has(k):
-			weapons[k] = {"level": clampi(int(d.weapons[k].get("level", 1)), 1, Arsenal.MAX_LEVEL), "element": str(d.weapons[k].get("element", ""))}
+			var q: Dictionary = d.weapons[k]
+			var own: Array = (q.own if q.get("own") is Array else []).filter(func(p): return Gunsmith.FITS[k].has(str(p)))
+			var fit := {}
+			if q.get("fit") is Dictionary:
+				for s: String in q.fit:
+					if Gunsmith.SLOTS.has(s) and own.has(str(q.fit[s])):
+						fit[s] = str(q.fit[s])
+			weapons[k] = {"level": clampi(int(q.get("level", 1)), 1, Arsenal.MAX_LEVEL), "element": str(q.get("element", "")), "own": own, "fit": fit, "camo": str(q.get("camo", "")), "use": int(q.get("use", 0))}
+	for k: String in (d.finds if d.get("finds") is Dictionary else {}):
+		if Arsenal.LIST.has(k) and d.finds[k] is Array:
+			finds[k] = []
+			for q: Variant in d.finds[k]:
+				if q is Dictionary and int(q.get("r", 0)) in [1, 2, 3, 4]:
+					var i := {"id": k, "r": int(q.r), "p": (q.get("p", []) as Array).filter(func(p): return Gunsmith.PERKS.has(str(p))), "u": int(q.get("u", 1))}
+					if Gunsmith.POWERS.has(str(q.get("s", ""))):
+						i["s"] = str(q.s)
+					finds[k].append(i)
 	var l: Array = d.get("loadout", ["rifle", ""])
 	for i in 2:
 		loadout[i] = str(l[i]) if i < l.size() and weapons.has(str(l[i])) else ""
@@ -177,6 +221,14 @@ func load_saved() -> bool:
 	bosses = int(d.get("bosses", 0))
 	rescued = int(d.get("rescued", 0))
 	seen_intro = bool(d.get("seen_intro", false))
+	for k: String in (d.base if d.get("base") is Dictionary else {}):
+		if Base.LIST.has(k):
+			base[k] = clampi(int(d.base[k]), 0, int(Base.LIST[k].most))
+	seen = d.seen if d.get("seen") is Dictionary else {}
+	counts = d.counts if d.get("counts") is Dictionary else {}
+	trophies = (d.trophies if d.get("trophies") is Array else []).filter(func(t): return Trophies.LIST.has(str(t)))
+	if d.get("dog") is Dictionary:
+		dog = {"level": clampi(int(d.dog.get("level", 1)), 1, Dog.MOST), "xp": int(d.dog.get("xp", 0))}
 	# Saves made before runs were kept go on with the wave after the best one
 	var r: Variant = d.get("run", {"wave": best_wave + 1} if best_wave > 0 else {})
 	kept_run = r if r is Dictionary else {}
@@ -184,6 +236,67 @@ func load_saved() -> bool:
 		kept_run.wave = clampi(int(kept_run.get("wave", 1)), 1, best_wave + 1)
 	recalc()
 	return true
+
+
+# ---------------------------------------------------------------- guns
+
+const ROOM := 4                    # how many special ones of a kind you keep
+
+## The special gun of this kind that you are using, or nothing.
+func item(id: String) -> Dictionary:
+	var u := int(weapons.get(id, {}).get("use", 0))
+	if u != 0:
+		for i: Dictionary in finds.get(id, []):
+			if int(i.u) == u:
+				return i
+	return {}
+
+
+func fitted(id: String) -> Dictionary:
+	return weapons.get(id, {}).get("fit", {})
+
+
+func camo(id: String) -> String:
+	return str(weapons.get(id, {}).get("camo", ""))
+
+
+## A gun as it is now: level, parts, perks and skills together.
+func build(id: String, up := 0) -> Dictionary:
+	return Arsenal.tuned(id, mini(int(weapons.get(id, {}).get("level", 1)) + up, Arsenal.MAX_LEVEL), mods, item(id), fitted(id))
+
+
+## Put a special gun away. Returns what had to go for it: {"new": first of its kind, "sold": the one that was melted down, "scrap"}
+func keep_find(i: Dictionary) -> Dictionary:
+	var out := {"new": not weapons.has(i.id), "scrap": 0}
+	if out.new:
+		weapons[i.id] = {"level": 1, "element": ""}
+	if not finds.has(i.id):
+		finds[i.id] = []
+	var all: Array = finds[i.id]
+	all.append(i)
+	if all.size() > ROOM:
+		var use := int(weapons[i.id].get("use", 0))
+		var worst: Dictionary = {}
+		for q: Dictionary in all:
+			if int(q.u) != use and (worst.is_empty() or Gunsmith.score(q) < Gunsmith.score(worst)):
+				worst = q
+		out["sold"] = worst
+		out.scrap = melt(worst)
+	return out
+
+
+## Scrap for a special gun you do not want.
+func melt(i: Dictionary) -> int:
+	var worth := int(float(Gunsmith.RARITY[int(i.r)].worth) * (1.0 + float(Arsenal.LIST[i.id].cost) / 5000.0))
+	finds[i.id].erase(i)
+	if int(weapons[i.id].get("use", 0)) == int(i.u):
+		weapons[i.id].use = 0
+	scrap += worth
+	return worth
+
+
+func use_find(i: Dictionary) -> void:
+	weapons[i.id].use = int(i.get("u", 0))
 
 
 ## The waves you can start from: the first of every night you have seen, the one you are on, the furthest you got to.

@@ -1,27 +1,41 @@
 # Iron Yard: Horde
 
-**[Play it in your browser](https://outerheavenx.github.io/iron-yard-horde/)** (63 MB on the first visit, on a phone hold it sideways)
+**[Play it in your browser](https://outerheavenx.github.io/iron-yard-horde/)** (80 MB on the first visit, on a phone hold it sideways)
 
 ![Zombies and aliens under a blood moon: a picture from the game](Godot/web/cover.jpg)
 
-A first-person horde game for the browser, built for phones. Zombies and aliens come in waves across a 512 x 512 m city. Every wave is a mission out there; then you run for the Yard, the one place they cannot enter.
+A first-person horde game for the browser, built for phones. Zombies and aliens come in waves across a 512 x 512 m city. Every wave is a mission out there; then you run for the Yard, the one place they cannot enter as long as its shield holds.
 
 This is a separate game next to the original Iron Yard. Nothing in the original was changed.
 
 ## What a wave can bring
 
-- **Seven missions:** hold a relay, burn out alien nests, bring survivors home (they live in the Yard from then on), carry power cells to a lightning tower, walk a bomb robot to its target, hunt three marked monsters, or stay alive after the gates jam behind you. The same one never comes twice in a row.
+- **Eight missions:** hold a relay, burn out alien nests, bring survivors home (they live in the Yard from then on), carry power cells to a lightning tower, walk a bomb robot to its target, hunt three marked monsters, stay alive after the gates jam behind you, or defend the generator when the Yard's shield fails and the horde comes inside. The same one never comes twice in a row.
 - **Twists** on about every other wave from wave 4: fog, blackout, meteors, low gravity, frenzy, exploding zombies, headshots that hit twice as hard, giants.
 - **On the way:** twelve kinds of side jobs, supply pods, a looter to chase, meteors with alien cores, named elites, five power-ups, and fuel barrels and cars that blow up.
-- **A boss every fifth wave:** the Matriarch and the Colossus take turns.
-- **Nine kill streaks,** from UAV at 10 kills to the nuke at 150. Deep Freeze (15) replaced the old Counter UAV.
+- **A boss every fifth wave:** the Matriarch, the Harbinger (it flies) and the Colossus take turns.
+- **Screamers** call in more of them until you silence them, **burrowers** come up under your feet.
+- **Ten kill streaks,** from UAV at 10 kills to the nuke at 150.
+
+## The Ironclad
+
+A battle machine drops from orbit, lands in front of you, and you climb in and drive it: a six-barrel gun, rocket salvos with a lock on every target, a steel fist and a jet-powered stomp. Whatever is under its feet is flat. The reactor lasts about a minute; every kill adds a little. Then it throws you out over the rooftops and blows up. The first one is free, about 13 seconds into a wave. After that: 95 kills in a row, or a boss.
+
+## What you build up
+
+- **The base:** wall guns, a medic tent, a workshop, a garage and a kennel, bought with scrap where the blue outlines stand in the Yard. People you rescue get jobs there and make each building better.
+- **The truck:** repair it in the garage, then ram through the horde. Later levels add a plough, roof guns and nitro. Survivors can ride in the back.
+- **Rusty,** a robot dog: fights next to you, fetches supplies, learns as he goes (ten levels), and likes being petted.
+- **Loot:** elites and bosses drop guns in four colours with up to three perks. Legendary ones have a name and a power of their own.
+- **The gunsmith** (in the workshop): sights, a thermal eye, silencers, long magazines, lasers and grips that show on the gun, and eleven camos to earn on each weapon.
+- **34 medals** with a sound and bonus XP, and **24 trophies** whose golden statues stand on a shelf in the Yard.
 
 ## What is in here
 
 | Folder | What it is |
 |---|---|
 | `Godot/` | The game. Open `Godot/project.godot` in **Godot 4.7.2** and press F5. |
-| `Blender/` | The 8 creatures and the survivors (rigged, every animation an action), the 6 vehicles, the alien nest, the 8 weapons, knife and grenade, the machines and pickups, and the soldier from the gear page. |
+| `Blender/` | The 11 creatures and the survivors (rigged, every animation an action), the 6 vehicles, the alien nest, the 8 weapons, knife and grenade, the Ironclad and its cockpit, the truck, the dog, the other machines and pickups, and the soldier from the gear page. |
 | `Tools/` | The Python scripts that made all of the art, sound and the map, and the one that builds the browser version. |
 | `web/` | The finished browser version. This is the folder to put online. |
 
@@ -48,6 +62,8 @@ Always use the script rather than Godot's own export button: it shrinks the engi
 | Grenade / knife / turret (once you have the Turret skill) | Buttons | G / V / T | RB / R3 / LB |
 | Use a streak reward | Tap it, under the radar | F, then 4 5 6 | D-pad |
 | Shops in the Yard | Tap | 1 2 3 | D-pad |
+| Drive, climb in, build, equip, pet the dog | Tap the label that shows up | E | X |
+| In the Ironclad: rockets / fist / jets | The grenade, knife and jump buttons | G / V / Space | RB / R3 / A |
 | Start the wave | Tap | Enter | Y |
 | Pause | Left of the radar | Esc | Start |
 
@@ -65,6 +81,12 @@ Everything below is in `Godot/scripts/`.
 | Missions, twists, elites and surprises | `LIST`, `TWISTS`, `AFFIX` and `event()` in `missions.gd` |
 | Side jobs and what they pay | `LIST` in `jobs.gd` |
 | Barrels, cars and nests blowing up | `things.gd` |
+| Buildings, their prices and what they do | `LIST` in `base.gd` |
+| Gun parts, camos, perks, rarities, legendary powers | `gunsmith.gd` |
+| How often guns drop | `from_kill()` in `loot.gd` |
+| Medals / trophies | `LIST` in `medals.gd` / `trophies.gd` |
+| The truck, the dog, the Ironclad | `truck.gd`, `dog.gd`, `s9.gd` |
+| Screamer, burrower, Harbinger | `brood.gd` |
 | Kill streak rewards and the kills they need | `REWARDS` in `streaks.gd` |
 | Weapons, damage, prices | `arsenal.gd` |
 | Gear, skills, XP per level, prices | `progress.gd` |
@@ -80,12 +102,16 @@ You only need this to change models or the map. Work files go into a `build/` fo
 
 | To rebuild | Run, in this order |
 |---|---|
-| Creatures | `build_creatures.py walker,runner,bloater,brute,skitter,stalker,drifter,matriarch,survivor`, `animate.py`, `export_creatures.py`, then in `Godot/`: `godot --headless --path . --script ../Tools/make_resources.gd` |
+| Creatures | `build_creatures.py walker,runner,bloater,brute,skitter,stalker,drifter,matriarch,screamer,burrower,harbinger,survivor`, `animate.py`, `export_creatures.py`, then in `Godot/`: `godot --headless --path . --script ../Tools/make_resources.gd` |
 | Weapons, arms | `build_guns.py rifle`, `build_arms.py`, `render_icons.py` |
 | Machines, pickups, nest | `build_gadgets.py relay`, `build_hive.py` |
+| Truck, dog, Ironclad | `build_rides.py` |
+| Buildings in the Yard | `build_base.py`, then in `Godot/` the script `make_base.gd` |
+| Gun parts, camos | `build_parts.py`, `make_camo.py` |
+| Trophies, medals | `build_trophies.py`, `build_medals.py` (`pack_trophies.py` packs pictures of the statues, taken in the game, for the trophies page) |
 | Gear page | `build_soldier.py`, `build_soldier.py icons`, `pack_gear_art.py` |
 | Fire and explosions | `simulate_fire.py boom fire`, `make_fx.py` |
-| Sounds | `synth_sounds.py`, then `make_sounds.py` (one name rebuilds one sound: `make_sounds.py shot`) |
+| Sounds | `synth_sounds.py`, then `make_sounds.py` (one name rebuilds one sound: `make_sounds.py shot`). `collect_sounds.py` and `collect_more.py` cut the recordings |
 | Vehicles | `build_cars.py`, then in `Godot/` the script `make_cars.gd`, then the last two steps of the map |
 | Map | `make_textures.py`, `make_pages.py`, `world_gen.py`, `bake_world.py`, `export_world.py`, then in `Godot/` the scripts `make_world.gd` and `squeeze_world.gd`, then `join_layers.py` and `pack_world_textures.py` |
 | Buttons, icons and bars on the screen | `draw_shapes.gd`, from `Godot/` and with a window (not `--headless`) |

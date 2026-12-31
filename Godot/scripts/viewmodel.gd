@@ -10,6 +10,7 @@ var gun_nodes := {}            # id -> Node3D
 var parts := {}                # id -> {group name: MeshInstance3D}
 var marks := {}                # id -> {mark name: Vector3}
 var mats := {}
+var extras := {}               # id -> material of the parts bolted on
 var arms := {}                 # pose name -> MeshInstance3D
 var rig := Node3D.new()        # moves with sway, recoil, bob
 var left := Node3D.new()
@@ -86,7 +87,7 @@ func _dress(mi: MeshInstance3D, m: Material) -> void:
 
 
 func _load_gun(id: String) -> void:
-	var g: Node3D = load("res://assets/guns/%s.glb" % id).instantiate()
+	var g: Node3D = Props.scene("guns/" + id).instantiate()
 	mats[id] = _material("res://assets/guns/" + id, 1.0)
 	parts[id] = {}
 	marks[id] = {}
@@ -101,6 +102,16 @@ func _load_gun(id: String) -> void:
 	rig.add_child(g)
 	g.hide()
 	gun_nodes[id] = g
+	extras[id] = _material("res://assets/guns/parts", 1.0)
+	dress_up(id)
+
+
+## Parts and paint, as chosen in the shop.
+func dress_up(id: String) -> void:
+	var pr: Progress = player.game.progress
+	Gunsmith.fit(gun_nodes[id], id, pr.fitted(id), parts[id], rest[id], marks[id], extras[id])
+	for m: ShaderMaterial in [mats[id], extras[id]]:
+		Gunsmith.coat(m, pr.camo(id))
 
 
 func _prop(id: String, folder := "guns") -> Node3D:
@@ -116,11 +127,13 @@ func keep(ids: Array) -> void:
 	for id: String in gun_nodes.keys():
 		if not ids.has(id):
 			gun_nodes[id].queue_free()
-			for d: Dictionary in [gun_nodes, parts, marks, rest, mats]:
+			for d: Dictionary in [gun_nodes, parts, marks, rest, mats, extras]:
 				d.erase(id)
 	for id: String in ids:
 		if not gun_nodes.has(id):
 			_load_gun(id)
+		else:
+			dress_up(id)
 
 
 func hold(id: String, tuned: Dictionary, element: String) -> void:
@@ -133,7 +146,10 @@ func hold(id: String, tuned: Dictionary, element: String) -> void:
 	var c := Color.BLACK
 	if element != "":
 		c = Arsenal.ELEMENTS[element].color
-	mats[id].set_shader_parameter("element", Vector3(c.r, c.g, c.b))
+	elif int(player.game.progress.item(id).get("r", 0)) >= 3:
+		c = Gunsmith.color(player.game.progress.item(id)) * 0.7        # the best ones have a gleam of their own
+	for m: ShaderMaterial in [mats[id], extras[id]]:
+		m.set_shader_parameter("element", Vector3(c.r, c.g, c.b))
 	for k: String in arms:
 		arms[k].visible = k == "R_grip" or k == w.left
 	var sight: Vector3 = marks[id].get("Sight", Vector3(0, 0.08, 0))
@@ -231,10 +247,30 @@ func _process(dt: float) -> void:
 	_melee_and_throw()
 	_carried(dt)
 	_light(dt)
+	_beam()
 	# Keep the optic's dot on the target
 	reticle.material_override.set_shader_parameter("strength", lerpf(0.45, 1.25, e))
 	if p.scoped():
 		visible = false
+
+
+## The laser: a dot where it lands and a hint of the beam
+func _beam() -> void:
+	if not w.get("laser", false) or player.reload_left > 0.0 or player.switch_left > 0.0 or player.sprint_pose > 0.4 or player.in_yard or player.scoped():
+		return
+	var cam: Camera3D = player.camera
+	var o := cam.global_position
+	var d := -cam.global_basis.z
+	var q := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, o + d * 70.0, 1))
+	var end: Vector3 = q.position if q else o + d * 70.0
+	if not player.target.is_empty() and float(player.target.angle) < 0.004 and float(player.target.dist) < o.distance_to(end):
+		end = o + d * (float(player.target.dist) - 0.3)
+	var from := _in_view(rig.global_transform * ((Gunsmith.PLACE[held].laser[0] as Vector3) + Vector3(-0.005, 0.004, -0.035)))
+	var far := o.distance_to(end)
+	var fx: Fx = player.game.fx
+	fx.part(Fx.GLOW, end - d * 0.05, Vector3.ZERO, Vector2.ONE * (0.10 + far * 0.012), 0.034, Color(1.0, 0.10, 0.06, 1.0), true)
+	fx.part(Fx.GLOW, end - d * 0.05, Vector3.ZERO, Vector2.ONE * (0.03 + far * 0.004), 0.034, Color(1.0, 0.75, 0.70, 1.0), true)
+	fx.trail(from, end, Color(1.0, 0.07, 0.04, 0.16), 0.010 + far * 0.0005, 0.034)
 
 
 func _hand(pose: String) -> void:

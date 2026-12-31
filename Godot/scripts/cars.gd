@@ -18,6 +18,8 @@ class Car:
 	var dead := false
 	var phase := 0.0
 	var was := []             # as it was parked, for the next run
+	var gone := false         # somebody has sent it flying
+	var under := -1           # its shadow on the street
 
 var all: Array[Car] = []
 var mats := {}
@@ -32,7 +34,12 @@ var _trims: Array = []            # [multimesh, cars]: light bars, lettering
 var _glows: Array = []            # [multimesh, cars, transforms]
 
 
+var world: World
+var _shade: Array[Transform3D] = []
+
+
 func setup(w: World) -> void:
+	world = w
 	var f := FileAccess.get_file_as_bytes("res://assets/world/cars.bin").to_float32_array()
 	for i in f.size() / 13:
 		var o := i * 13
@@ -64,7 +71,9 @@ func setup(w: World) -> void:
 	for c in all:
 		if c.at.origin.y < 0.6 + w.height(c.at.origin.x + 2.6, c.at.origin.z + 2.6) or KINDS[c.kind] == "bus":
 			var s: Vector3 = SIZE[KINDS[c.kind]]
+			c.under = flat.size()
 			flat.append(Transform3D(c.at.basis.scaled_local(Vector3(s.x + 1.0, 1, s.z + 0.9)), c.at.origin + Vector3(0, 0.035, 0)))
+	_shade = flat
 	_under.multimesh.instance_count = flat.size()
 	for i in flat.size():
 		_under.multimesh.set_instance_transform(i, flat[i])
@@ -189,6 +198,17 @@ func _batch(mesh: Mesh, m: Material, n: int) -> MultiMeshInstance3D:
 	return mi
 
 
+## One vehicle on its own, for whoever wants to throw it
+func loose(kind: String) -> MultiMeshInstance3D:
+	var mi := _batch(load("res://assets/cars/%s_0.res" % kind), mats[kind], 1)
+	remove_child(mi)
+	mi.multimesh.set_instance_transform(0, Transform3D.IDENTITY)
+	mi.multimesh.set_instance_color(0, [Color(0.55, 0.10, 0.08), Color(0.10, 0.22, 0.42), Color(0.7, 0.68, 0.62), Color(0.75, 0.52, 0.10)][randi() % 4])
+	mi.multimesh.set_instance_custom_data(0, Color(1, 1, 0, 0))
+	mi.multimesh.visible_instance_count = 1
+	return mi
+
+
 ## Which cars to draw, and how well. Every fourth frame is enough: the edges of the view have room to spare.
 func tick(cam: Camera3D) -> void:
 	_beacon(cam.global_position)
@@ -231,6 +251,8 @@ func draw(eye: Vector3, look: Vector3, wide: float) -> void:
 	var c0 := cos(deg_to_rad(minf(wide, 179.0) * 0.5 + 12.0))
 	for i in all.size():
 		var c := all[i]
+		if c.gone:
+			continue
 		var d := c.at.origin + Vector3(0, 1, 0) - eye
 		var l := d.length()
 		if l > FAR or (l > 9.0 and d.dot(look) < c0 * l):
@@ -254,7 +276,7 @@ func draw(eye: Vector3, look: Vector3, wide: float) -> void:
 func at(p: Vector3) -> Car:
 	for c in all:
 		var o := c.at.origin
-		if absf(o.x - p.x) > 6.2 or absf(o.z - p.z) > 6.2 or absf(o.y - p.y) > 3.4:
+		if c.gone or absf(o.x - p.x) > 6.2 or absf(o.z - p.z) > 6.2 or absf(o.y - p.y) > 3.4:
 			continue
 		var q := c.at.affine_inverse() * p
 		var s: Vector3 = SIZE[KINDS[c.kind]]
@@ -287,16 +309,38 @@ func wreck(c: Car) -> void:
 	_trim(c, false)
 
 
+## Off it goes: the car leaves its place in the street, and what stood in the way there with it. Returns it, to be thrown.
+func knock(c: Car) -> MultiMeshInstance3D:
+	if c.was.is_empty():
+		c.was = [c.kind, c.tint, c.extra]
+	var mi := loose(KINDS[c.kind])
+	mi.multimesh.set_instance_color(0, c.tint)
+	c.gone = true
+	c.dead = true
+	c.burn = -1.0
+	_last.clear()
+	_trim(c, false)
+	world.open_box(c.at.origin)
+	world.dark(c.at.origin, 3.6)
+	if c.under >= 0:
+		_under.multimesh.set_instance_transform(c.under, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(0, -40, 0)))
+	return mi
+
+
 func restore() -> void:
+	world.close_boxes()
 	for c in all:
+		if c.gone and c.under >= 0:
+			_under.multimesh.set_instance_transform(c.under, _shade[c.under])
+		c.gone = false
 		c.hp = 1e9 if c.dead and c.was.is_empty() else float(Things.CAR_HP.get(KINDS[c.kind], 210.0))
 		c.burn = -1.0
 		if not c.was.is_empty():
 			c.kind = c.was[0]
 			c.tint = c.was[1]
 			c.extra = c.was[2]
-			c.dead = false
-			c.hp = float(Things.CAR_HP.get(KINDS[c.kind], 210.0))
+			c.dead = KINDS[c.kind] == "burnt"
+			c.hp = float(Things.CAR_HP.get(KINDS[c.kind], 210.0)) if not c.dead else 1e9
 			c.was = []
 			_trim(c, true)
 	_last.clear()

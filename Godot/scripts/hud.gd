@@ -8,6 +8,7 @@ var live := Control.new()
 var slow := Control.new()
 var edge := ColorRect.new()
 var glass := ColorRect.new()
+var _heat := 0.0                 # looking through the thermal eye
 var _slow_wait := 0.0
 var _marker := 0.0                 # hit marker, 1 -> 0
 var _marker_head := false
@@ -73,6 +74,8 @@ func _process(dt: float) -> void:
 	if _banner.is_empty() and not _queue.is_empty():
 		_banner = _queue.pop_front()
 	var low := clampf(1.0 - (p.health / p.max_health) / 0.4, 0.0, 1.0) if p.alive else 0.6
+	if game.siege:
+		low = maxf(low, 0.10 + 0.08 * sin(_t * 3.0))
 	var any: bool = p.hurt_flash > 0.01 or low > 0.01 or p.overdrive > 0.0 or shield > 0.01 or white > 0.01
 	edge.visible = any
 	if any:
@@ -83,6 +86,11 @@ func _process(dt: float) -> void:
 		m.set_shader_parameter("shield", shield)
 		m.set_shader_parameter("white", minf(1.0, white))
 	glass.visible = p.scoped()
+	var heat := 1.0 if glass.visible and p.w.get("thermal", false) else 0.0
+	if heat != _heat:
+		_heat = heat
+		RenderingServer.global_shader_parameter_set("thermal", heat)
+		(glass.material as ShaderMaterial).set_shader_parameter("heat", heat)
 	if glass.visible:
 		(glass.material as ShaderMaterial).set_shader_parameter("aspect", size.x / maxf(1.0, size.y))
 	live.queue_redraw()
@@ -187,7 +195,7 @@ func _draw_live() -> void:
 	var mid := size * 0.5
 	var p: Player = game.player
 	var cam := p.camera
-	if p.alive and not p.in_yard and not p.scoped():
+	if p.alive and not p.in_yard and not p.scoped() and (p.ride == null or p.ride == game.truck and game.truck.level >= 3):
 		_crosshair(c, mid, p)
 	if _marker > 0.0:
 		var col := Color(1.0, 0.35, 0.25, _marker) if _marker_head else Color(1, 1, 1, _marker)
@@ -221,6 +229,14 @@ func _draw_live() -> void:
 	_markers(c, cam, mid)
 	if not _banner.is_empty():
 		_draw_banner(c)
+	var up := maxf(size.y * 0.225, _low + 54.0)
+	if not _banner.is_empty() and not p.in_yard:           # at home the big words are lower down
+		up = maxf(size.y * 0.29, _low + 74.0) + 104.0      # below the big words
+	_medals_y = up if _medals_y == 0.0 else lerpf(_medals_y, up, 0.2)
+	game.medals.draw(c, Vector2(mid.x, _medals_y), get_process_delta_time())
+
+
+var _medals_y := 0.0
 
 
 func _crosshair(c: Control, mid: Vector2, p: Player) -> void:
@@ -334,6 +350,7 @@ func _draw_slow() -> void:
 		y -= 30.0
 	if game.phase == game.Phase.YARD and not game.settling:
 		_yard_buttons(c)
+	_prompts(c)
 	if _hint_left > 0.0:
 		var a := minf(1.0, _hint_left)
 		var room := size.x - 80.0
@@ -345,7 +362,7 @@ func _draw_slow() -> void:
 		var fs := mini(25, int(25.0 * (room - 44.0) / maxf(1.0, UI.width(_hint, 25))))
 		var w := UI.width(_hint, fs) + 44.0
 		mid = clampf(size.x * 0.5, mid - (room - w) * 0.5, mid + (room - w) * 0.5)
-		var by := size.y * 0.715
+		var by := size.y * (0.715 if game.player.ride == null else 0.60)
 		c.draw_style_box(UI.box(Color(0.03, 0.04, 0.07, 0.72 * a), Color(UI.CYAN, 0.5 * a), 2, 6), Rect2(mid - w * 0.5, by, w, 44.0))
 		UI.write(c, Vector2(mid, by + 31.0), _hint, fs, Color(1, 1, 1, a), UI.bold, HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -397,10 +414,10 @@ func _objective(c: Control) -> void:
 				for i in range(1, n):
 					UI.block(c, Rect2(x - 181.5 + 360.0 * i / n, y, 3.0, 15.0), Color(0, 0, 0, 0.8))
 			y += 20.0
-		if game.missions.id in ["cells", "payload"]:
+		if game.missions.id in ["cells", "payload", "siege"]:
 			var rc := UI.GREEN if _relay_shown > 0.5 else (UI.AMBER if _relay_shown > 0.25 else UI.RED)
 			UI.bar(c, Rect2(x - 180, y, 360, 12), _relay_shown, rc)
-			UI.write(c, Vector2(x - 190, y + 12), "TOWER" if game.missions.id == "cells" else "BOMB", 17, rc, UI.bold, HORIZONTAL_ALIGNMENT_RIGHT)
+			UI.write(c, Vector2(x - 190, y + 12), {"cells": "TOWER", "payload": "BOMB"}.get(game.missions.id, "GENERATOR"), 17, rc, UI.bold, HORIZONTAL_ALIGNMENT_RIGHT)
 			y += 18.0
 	elif ph == game.Phase.FALLBACK:
 		if game.missions.id == "rescue" and game.missions.following() > 0:
@@ -410,10 +427,11 @@ func _objective(c: Control) -> void:
 	var boss: Horde.Foe = game.horde.boss
 	if boss:
 		y += 26.0
-		var bc := UI.VIOLET if not boss.big else UI.RED
-		UI.write(c, Vector2(x, y), "THE MATRIARCH" if not boss.big else "THE COLOSSUS", 24, bc, UI.head, HORIZONTAL_ALIGNMENT_CENTER)
+		var bi: Array = Horde.BOSSES[boss.who()]
+		var bc: Color = bi[1]
+		UI.write(c, Vector2(x, y), bi[0], 24, bc, UI.head, HORIZONTAL_ALIGNMENT_CENTER)
 		UI.bar(c, Rect2(x - 215, y + 8, 430, 16), boss.hp / boss.max_hp, bc)
-		UI.write(c, Vector2(x, y + 44), "SHOOT THE GLOWING HEART" if not boss.big else "AIM FOR THE HEAD. STAY OUT OF THE RINGS", 18, Color(1, 1, 1, 0.75), UI.bold, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.write(c, Vector2(x, y + 44), bi[2], 18, Color(1, 1, 1, 0.75), UI.bold, HORIZONTAL_ALIGNMENT_CENTER)
 	var rival: Horde.Foe = game.missions.rival() if boss == null else null
 	if rival:
 		var af: Array = Missions.AFFIX[rival.elite]
@@ -569,6 +587,8 @@ func _streaks(c: Control) -> void:
 
 
 func _vitals(c: Control, p: Player) -> void:
+	if p.ride and p.ride == game.s9:
+		return                          # it has screens of its own
 	var x := size.x * 0.5
 	if game.touch and game.touch.visible:
 		var span: Vector2 = game.touch.free_span()
@@ -584,6 +604,9 @@ func _vitals(c: Control, p: Player) -> void:
 		UI.bar(c, Rect2(x - 110, y + 24, 220, 6), p.stamina, UI.RED if p.winded else Color(1, 1, 1, 0.8), Color(0, 0, 0, 0.45), 2.0)
 	if p.revives > 0:
 		UI.icon(c, "jugger", Vector2(x + 186, y + 9), 10, UI.CYAN)
+	if p.ride:
+		_ride(c, p, x, y)
+		return
 	if p.in_yard:
 		return
 	var ay := y - 18.0
@@ -597,15 +620,55 @@ func _vitals(c: Control, p: Player) -> void:
 		_infinity(c, Vector2(x + 26, ay - 14), 9.0, UI.DIM)
 	else:
 		UI.write(c, Vector2(x + 8, ay), "/ " + rs, 28, UI.RED if res == 0 else UI.DIM, UI.head)
-	UI.write(c, Vector2(x - 16 - mw, ay - 3), p.w.name, 20, UI.DIM, UI.bold, HORIZONTAL_ALIGNMENT_RIGHT)
+	var it: Dictionary = game.progress.item(p.weapon)
+	UI.write(c, Vector2(x - 16 - mw, ay - 3), p.w.name if int(it.get("r", 0)) < 4 else Gunsmith.title(it), 20, UI.DIM if it.is_empty() else Gunsmith.color(it), UI.bold, HORIZONTAL_ALIGNMENT_RIGHT)
 	var el := str(game.progress.weapons.get(p.weapon, {"element": ""}).element)
 	if el != "":
 		UI.write(c, Vector2(x - 16 - mw, ay - 25), Arsenal.ELEMENTS[el].name, 17, Arsenal.ELEMENTS[el].color, UI.bold, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
+## Driving: how the truck is doing, how fast it goes, how hot the gun is
+func _ride(c: Control, p: Player, x: float, y: float) -> void:
+	var t: Truck = game.truck
+	var k := t.hp / t.max_hp
+	var ay := y - 26.0
+	UI.icon(c, "truck", Vector2(x - 150, ay), 15, UI.TEXT)
+	UI.bar(c, Rect2(x - 124, ay - 8, 180, 15), k, UI.AMBER if k > 0.35 else UI.RED, Color(0, 0, 0, 0.6), 5.0)
+	UI.write(c, Vector2(x + 128, ay + 10), str(int(absf(t.speed) * 2.237)), 38, UI.TEXT, UI.head, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.write(c, Vector2(x + 134, ay + 8), "MPH", 18, UI.DIM, UI.bold)
+	if t.level >= 3 and t.heat > 0.02:
+		UI.bar(c, Rect2(x - 124, ay + 10, 180, 6), t.heat, UI.RED if t.hot or t.heat > 0.8 else Color(1.0, 0.85, 0.6), Color(0, 0, 0, 0.45), 2.0)
+	if t.level >= 4:
+		UI.icon(c, "flame", Vector2(x + 192, ay), 15, UI.CYAN if t.boost_wait <= 0.0 else Color(1, 1, 1, 0.25))
+
+
 func _infinity(c: Control, at: Vector2, r: float, col: Color) -> void:
 	c.draw_arc(at - Vector2(r, 0), r, 0.5, TAU - 0.5, 20, col, 3.0, true)
 	c.draw_arc(at + Vector2(r, 0), r, PI + 0.5, PI + TAU - 0.5, 20, col, 3.0, true)
+
+
+## What you can do right here (main.gd, prompts): a pill below the crosshair, only while it can be done.
+func _prompts(c: Control) -> void:
+	var list: Array = game.prompts()
+	if list.is_empty():
+		return
+	var mid := size.x * 0.5
+	if game.touch and game.touch.visible:
+		var span: Vector2 = game.touch.free_span()
+		mid = clampf(mid, span.x + 150.0, span.y - 150.0)
+	var y := size.y * 0.615
+	for q: Dictionary in list.slice(0, 2):
+		if q.get("low", false):
+			y = size.y - 166.0 - Settings.edges.w * 0.7
+		var key: String = "" if game.touch else "  [%s]" % game.key_name("use")
+		var w := UI.width(q.text + key, 25, UI.head) + 86.0
+		var r := Rect2(mid - w * 0.5, y, w, 58.0)
+		var k := 0.75 + 0.25 * sin(_t * 4.0)
+		c.draw_style_box(UI.box(Color(0.04, 0.05, 0.09, 0.90), Color(q.color, k), 3, 29), r)
+		UI.icon(c, q.icon, r.position + Vector2(36, 29), 17.0, q.color)
+		UI.write(c, r.position + Vector2(66, 38), q.text + (key if q == list[0] else ""), 25, UI.TEXT, UI.head)
+		_zones.append({"rect": r, "id": "do:" + str(q.id)})
+		y -= 68.0
 
 
 func _yard_buttons(c: Control) -> void:

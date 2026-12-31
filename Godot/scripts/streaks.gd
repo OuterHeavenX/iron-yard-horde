@@ -11,10 +11,11 @@ const REWARDS := {
 	"drive": {"name": "OVERDRIVE", "at": 45, "icon": "drive", "say": "Faster  -  rapid fire  -  armour"},
 	"heli": {"name": "HELICOPTER", "at": 60, "icon": "heli", "say": "Gunner overhead"},
 	"jugger": {"name": "JUGGERNAUT", "at": 80, "icon": "jugger", "say": "Heavy armour and full health"},
+	"s9": {"name": "IRONCLAD", "at": 95, "icon": "s9", "say": "Stand clear"},
 	"gunship": {"name": "GUNSHIP", "at": 110, "icon": "gunship", "say": "Cannons circling above"},
 	"nuke": {"name": "TACTICAL NUKE", "at": 150, "icon": "nuke", "say": "Everything out there dies"},
 }
-const ORDER := ["uav", "freeze", "strike", "sentry", "drive", "heli", "jugger", "gunship", "nuke"]
+const ORDER := ["uav", "freeze", "strike", "sentry", "drive", "heli", "jugger", "s9", "gunship", "nuke"]
 
 var game: Node
 var count := 0
@@ -41,6 +42,8 @@ func at(id: String) -> int:
 func on_kill() -> void:
 	count += 1
 	best = maxi(best, count)
+	if count == at("heli"):
+		game.sfx.soon("s9")
 	var lap := at("nuke")
 	var c := (count - 1) % lap + 1
 	for id: String in ORDER:
@@ -55,6 +58,17 @@ func _earn(id: String) -> void:
 	var r: Dictionary = REWARDS[id]
 	game.sfx.play("streak", 0.0, 0.0)
 	game.hud.banner(r.name, "%d kills  -  %s" % [count, "tap it at the top right" if game.touch else "press F"], UI.AMBER, 2.2)
+
+
+## One that did not have to be earned
+func gift(id: String, title: String, sub: String) -> void:
+	if id in ready_list:
+		return
+	if ready_list.size() >= 4:
+		ready_list.pop_front()
+	ready_list.append(id)
+	game.sfx.play("streak", 0.0, 0.0)
+	game.hud.banner(title, sub, UI.CYAN, 4.0, true)
 
 
 func next_reward() -> Dictionary:
@@ -101,6 +115,9 @@ func use(i: int) -> void:
 		game.hud.hint("Save it for outside the walls", 2.5)
 		return
 	var id := ready_list[i]
+	if game.player.ride and id in ["drive", "jugger", "s9"] or id == "s9" and game.s9.busy():
+		game.hud.hint("Not while you are in there" if game.player.ride else "One is already on its way", 2.5)
+		return
 	ready_list.remove_at(i)
 	var r: Dictionary = REWARDS[id]
 	game.hud.banner(r.name, r.say, UI.CYAN, 1.9, true)
@@ -127,6 +144,8 @@ func use(i: int) -> void:
 			p.armour_left = 25.0
 			p.health = p.max_health
 			game.sfx.play("overdrive", 0.0, 0.0, 0.86)
+		"s9":
+			game.s9.call_down()
 		"gunship":
 			unit("gunship", 34.0)
 		"nuke":
@@ -192,4 +211,4 @@ func _nuke() -> void:
 			if not f.alive:
 				continue
 			var d: Vector3 = (f.pos - game.player.global_position).normalized()
-			game.horde.hurt(f, f.max_hp * (0.5 if f.name == "matriarch" else 2.0), "streak", false, d, 3.0))
+			game.horde.hurt(f, f.max_hp * (0.5 if f == game.horde.boss else 2.0), "streak", false, d, 3.0))

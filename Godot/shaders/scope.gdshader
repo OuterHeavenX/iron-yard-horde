@@ -1,6 +1,7 @@
 shader_type canvas_item;
 // Sniper scope: black outside, a fine cross inside, soft edge
 uniform float aspect = 1.777;
+uniform float heat = 0.0;      // the thermal eye: everything cold goes dark and blue
 void fragment() {
 	vec2 p = (UV - 0.5) * vec2(aspect, 1.0) * 2.0;
 	float r = length(p);
@@ -20,4 +21,6 @@ void fragment() {
 	float line = clamp(max(max(thin * 0.85, thick), ticks), 0.0, 1.0) * (1.0 - out_);
 	float a = max(max(out_, line), shade);
 	COLOR = vec4(vec3(1.0, 0.12, 0.05) * dot_ + vec3(0.02) * ring, max(a, dot_));
+	float cold = heat * 0.40 * (1.0 - out_);
+	COLOR = vec4(mix(vec3(0.006, 0.020, 0.060) * cold, COLOR.rgb, COLOR.a) / max(COLOR.a + cold * (1.0 - COLOR.a), 0.001), COLOR.a + cold * (1.0 - COLOR.a));
 }

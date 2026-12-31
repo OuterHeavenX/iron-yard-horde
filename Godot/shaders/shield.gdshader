@@ -3,6 +3,7 @@ render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabl
 // Gate shield: walk through it, nothing else can.
 uniform vec3 color : source_color = vec3(0.18, 0.62, 1.0);
 uniform float pulse = 0.0;
+uniform float down = 0.0;            // no power
 uniform float shut = 0.0;            // jammed: red, and nobody gets through
 uniform vec4 touch = vec4(0.0, 0.0, 0.0, -10.0);
 varying vec3 wp;
@@ -27,6 +28,6 @@ void fragment() {
 	float near = 0.12 + 0.88 * smoothstep(1.5, 11.0, distance(wp, CAMERA_POSITION_WORLD));
 	vec3 tone = mix(color, vec3(1.0, 0.12, 0.05) * (0.9 + 0.5 * sin(TIME * 6.0)), shut);
 	near = mix(near, 0.85, shut);
-	ALBEDO = tone * (near * (line * 0.40 + 0.05 + 0.10 * blink * blink + edge * 0.30 + sweep + hit * 1.5) + pulse * 0.8 + shut * 0.10);
+	ALBEDO = tone * (near * (line * 0.40 + 0.05 + 0.10 * blink * blink + edge * 0.30 + sweep + hit * 1.5) + pulse * 0.8 + shut * 0.10) * mix(1.0, 0.10 * step(0.93, fract(sin(floor(TIME * 13.0) * 12.9898) * 43758.5453)), down);
 	ALPHA = 1.0;
 }

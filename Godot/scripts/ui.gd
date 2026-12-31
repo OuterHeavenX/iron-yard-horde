@@ -147,7 +147,8 @@ static func _slab(c: CanvasItem, r: Rect2, color: Color, slant: float) -> void:
 # ---- everything below comes from one sheet (Tools/draw_shapes.gd), so that it all goes out in a few draw calls
 
 const SHEET := preload("res://assets/ui/shapes.png")
-const ICONS := ["uav", "freeze", "strike", "sentry", "drive", "heli", "jugger", "gunship", "nuke", "scrap", "core", "relay", "nest", "person", "cell", "bolt", "bomb", "pod", "bag", "cross", "yard", "skull", "melee", "grenade", "bullet", "scope", "jump", "crouch", "reload", "swap", "pause"]
+const ICONS := ["uav", "freeze", "strike", "sentry", "drive", "heli", "jugger", "gunship", "nuke", "scrap", "core", "relay", "nest", "person", "cell", "bolt", "bomb", "pod", "bag", "cross", "yard", "skull", "melee", "grenade", "bullet", "scope", "jump", "crouch", "reload", "swap", "pause",
+	"hammer", "truck", "paw", "trophy", "medal", "gun", "wheel", "exit", "heart", "fist", "rocket", "s9", "lock", "tick", "flame", "scream", "wing", "car", "clock", "crown", "tent", "arrows", "worm", "eye"]
 const RINGS := [0.028, 0.042, 0.062, 0.095, 0.14]
 const WHITE := Rect2(1600, 832, 128, 128)
 
@@ -164,7 +165,7 @@ static func shift(c: CanvasItem, by := Vector2.ZERO) -> void:
 static func icon(c: CanvasItem, kind: String, at: Vector2, r: float, col: Color) -> void:
 	if _spot.is_empty():
 		for i in ICONS.size():
-			_spot[ICONS[i]] = Rect2(i % 10 * 192, i / 10 * 192, 192, 192)
+			_spot[ICONS[i]] = Rect2(i % 10 * 192, i / 10 * 192 + (256 if i >= 40 else 0), 192, 192)
 		_spot["turret"] = _spot["sentry"]
 	var h := r * 96.0 / 78.0
 	c.draw_texture_rect_region(SHEET, Rect2(at.x - h, at.y - h, h * 2.0, h * 2.0), _spot[kind], col)

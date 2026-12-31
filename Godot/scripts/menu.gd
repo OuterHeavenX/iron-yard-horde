@@ -182,7 +182,7 @@ func show_results() -> void:
 	var r: Dictionary = game.run
 	var pr: Progress = game.progress
 	var v := _column("OVERRUN", 620)
-	var who: String = {"walker": "A walker", "runner": "A runner", "bloater": "A bloater", "brute": "A brute", "skitter": "A skitter", "stalker": "A stalker", "drifter": "A drifter", "matriarch": "The Matriarch", "colossus": "The Colossus",
+	var who: String = {"walker": "A walker", "runner": "A runner", "bloater": "A bloater", "brute": "A brute", "skitter": "A skitter", "screamer": "A screamer", "burrower": "A burrower", "harbinger": "The Harbinger", "stalker": "A stalker", "drifter": "A drifter", "matriarch": "The Matriarch", "colossus": "The Colossus",
 		"plasma": "Alien plasma", "blast": "An explosion", "meteor": "A meteor", "burn": "The fire", "arc": "Lightning", "slam": "A ground slam"}.get(r.by, str(r.by).capitalize())
 	v.add_child(UI.label("%s got you on wave %d" % [who, game.wave], 28, UI.TEXT, UI.bold, HORIZONTAL_ALIGNMENT_CENTER))
 	var g := GridContainer.new()
@@ -216,8 +216,8 @@ func show_help(back: String) -> void:
 	_open("help", 0.78)
 	_home = back
 	var v := _column("HOW IT WORKS", 860)
-	for s: Array in [["1", "Every wave is a different mission. The sign over the gate says which, and the marker shows where."], ["2", "Side jobs pay extra. Green pods hold ammo and health, glowing icons are power-ups. Red barrels and cars blow up."], ["3", "When the job is done, run. Everything left comes after you. Behind the shield you are safe, and the game saves itself."],
-			["4", "Spend scrap on weapons and gear, ability points on skills, alien cores on special rounds."], ["5", "Kills in a row earn Deep Freeze, airstrikes, a helicopter and more. Dying ends the streak."]]:
+	for s: Array in [["1", "Every wave is a different mission. The sign over the gate says which, and the marker shows where."], ["2", "Side jobs pay extra. Green pods hold ammo and health, glowing icons are power-ups. Elites and bosses drop special guns: walk over them."], ["3", "When the job is done, run. Everything left comes after you. Behind the shield you are safe, and the game saves itself."],
+			["4", "Scrap buys weapons, gear and buildings for your base: wall guns, medics, a gunsmith, a truck, a robot dog. Ability points buy skills."], ["5", "Kills in a row earn Deep Freeze, airstrikes, a helicopter and more. Dying ends the streak."]]:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 16)
 		h.add_child(UI.label(s[0], 32, UI.AMBER, UI.head))
@@ -296,6 +296,10 @@ func _erase() -> Control:
 		game.progress.wipe()
 		game.progress = Progress.new()
 		game.progress.save()
+		game.base.refresh()
+		game.truck.home()
+		game.dog.home()
+		game.trophies.refresh()
 		game.player.refresh()
 		game.sfx.play("lose", -2.0)
 		show_title())

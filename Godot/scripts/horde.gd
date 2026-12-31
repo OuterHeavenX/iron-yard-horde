@@ -7,13 +7,13 @@ extends Node3D
 
 signal died(foe: Foe, cause: String, head: bool)
 
-const KINDS := ["walker", "runner", "bloater", "brute", "skitter", "stalker", "drifter", "matriarch", "survivor"]
+const KINDS := ["walker", "runner", "bloater", "brute", "skitter", "stalker", "drifter", "matriarch", "survivor", "screamer", "burrower", "harbinger"]
 const CLIMB := 2.7
 const O8 := [Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1), Vector2i(-1, 1), Vector2i(-1, 0), Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1)]
 const FLOW_R := 40              # the exact way to the player is known this many metres around them
 const FLOW_W := FLOW_R * 2 + 1
 
-enum {SPAWN, MOVE, ATTACK, SHOOT, HIT, CLIMBING, ROAR, DYING, LEAP}
+enum {SPAWN, MOVE, ATTACK, SHOOT, HIT, CLIMBING, ROAR, DYING, LEAP, SCREAM, UNDER, RISE, DIVE, AIR}
 
 ## hp, damage: before wave scaling. reach: metres. every: seconds between attacks. mass: resists knockback.
 const STATS := {
@@ -25,8 +25,21 @@ const STATS := {
 	"stalker": {"hp": 150.0, "speed": 4.6, "gait": "run", "damage": 15.0, "reach": 2.2, "every": 1.3, "strike": 0.45, "radius": 0.45, "mass": 1.4, "xp": 40, "scrap": 18, "alien": true, "ranged": 26.0, "shot": 13.0, "shot_every": 2.6, "bolt": 19.0},
 	"drifter": {"hp": 95.0, "speed": 4.4, "gait": "run", "damage": 12.0, "reach": 2.2, "every": 1.6, "strike": 0.45, "radius": 0.6, "mass": 0.8, "xp": 36, "scrap": 16, "alien": true, "ranged": 32.0, "shot": 11.0, "shot_every": 3.2, "bolt": 11.0, "fly": 3.4},
 	"matriarch": {"hp": 6600.0, "speed": 3.0, "gait": "walk", "damage": 46.0, "reach": 6.2, "every": 2.6, "strike": 0.5, "radius": 1.9, "mass": 80.0, "xp": 1500, "scrap": 800, "alien": true, "ranged": 60.0, "shot": 17.0, "shot_every": 5.0, "bolt": 16.0},
+	"screamer": {"hp": 125.0, "speed": 4.4, "gait": "run", "damage": 11.0, "reach": 1.75, "every": 1.4, "strike": 0.45, "radius": 0.34, "mass": 0.9, "xp": 48, "scrap": 24, "alien": false},
+	"burrower": {"hp": 380.0, "speed": 7.4, "gait": "run", "damage": 24.0, "reach": 4.3, "every": 1.5, "strike": 0.5, "radius": 0.62, "mass": 9.0, "xp": 95, "scrap": 44, "alien": true},
+	"harbinger": {"hp": 7600.0, "speed": 13.0, "gait": "run", "damage": 30.0, "reach": 5.0, "every": 3.0, "strike": 0.5, "radius": 2.1, "mass": 90.0, "xp": 1900, "scrap": 950, "alien": true, "fly": 13.0},
 	"survivor": {"hp": 100.0, "speed": 5.4, "gait": "run", "damage": 0.0, "reach": 1.0, "every": 9.0, "strike": 0.5, "radius": 0.34, "mass": 1.0, "xp": 0, "scrap": 0, "alien": false},
 }
+
+## name, colour, what the bar says
+const BOSSES := {
+	"matriarch": ["THE MATRIARCH", UI.VIOLET, "SHOOT THE GLOWING HEART"],
+	"colossus": ["THE COLOSSUS", UI.RED, "AIM FOR THE HEAD. STAY OUT OF THE RINGS"],
+	"harbinger": ["THE HARBINGER", UI.AMBER, "SHOOT IT DOWN, THEN GO FOR THE FURNACE"],
+}
+const GLOWS := {"burrower": Color(0.45, 1.0, 0.20), "harbinger": Color(1.0, 0.50, 0.14), "screamer": Color(0.75, 0.95, 1.0)}
+const MOST := {"matriarch": 2, "harbinger": 2, "survivor": 24, "burrower": 14, "screamer": 16}
+
 
 class Clip:
 	var row: int
@@ -58,6 +71,14 @@ class Foe:
 	var id: int
 	var pos: Vector3
 	var push := Vector3.ZERO          # knockback
+	var air := Vector3.ZERO           # a body on its way through the air
+	var roll := 0.0
+	var spin := 0.0
+	var axis := Vector3.RIGHT
+	var bounced := 0
+	var was := 0                      # what it was doing when it died
+	var gold := false                 # turned to gold (a power of some guns, and the trophies)
+	var above := 99.0                 # how long a burrower has been out of the ground
 	var fall := 0.0
 	var yaw := 0.0
 	var size := 1.0
@@ -111,6 +132,21 @@ class Foe:
 	var leap_from := Vector3.ZERO
 	var leap_to := Vector3.ZERO
 	var leap_cool := 7.0
+	# the newer ones (brood.gd)
+	var under := false                # below the street: cannot be seen or hit
+	var angry := 0.0                  # driven on by a scream
+	var mode := ""
+	var last := ""
+	var stage := 0
+	var clock := 0.0
+	var spot := Vector3.ZERO
+	var go := Vector3.ZERO
+	var angle := 0.0
+	var side := 1.0
+	var quarter := 3
+
+	func who() -> String:
+		return "colossus" if big else name
 
 	func play(c: Clip, blend := 0.16) -> void:
 		if c == clip and c.loop:
@@ -182,6 +218,13 @@ var _anchor_timer := 0.0
 var _los_budget := 0
 var steps: PackedByteArray
 var hgt: PackedByteArray
+var brood: Brood
+var yard_open := false          # the shield is down: they can come in
+var tick_no: int:
+	get: return _tick
+var los_budget: int:
+	get: return _los_budget
+	set(v): _los_budget = v
 
 
 func setup(p_game: Node, p_world: World, told := Callable()) -> void:
@@ -190,6 +233,7 @@ func setup(p_game: Node, p_world: World, told := Callable()) -> void:
 	steps = world.steps
 	hgt = world.hgt
 	_rng.randomize()
+	brood = Brood.new(self)
 	_grid.resize(256 * 256)
 	_dist.resize(FLOW_W * FLOW_W)
 	_dist_new.resize(FLOW_W * FLOW_W)
@@ -226,13 +270,13 @@ func setup(p_game: Node, p_world: World, told := Callable()) -> void:
 			m.set_shader_parameter("nre_tex", load("res://assets/horde/%s_nre.png" % n))
 			m.set_shader_parameter("head_bone", float(d.head_bone))
 			m.set_shader_parameter("neck", Vector3(d.neck[0], d.neck[1], d.neck[2]))
-			m.set_shader_parameter("glow_color", Color(0.75, 0.25, 1.0) if k.st.alien else Color(1.0, 0.45, 0.12))
+			m.set_shader_parameter("glow_color", GLOWS.get(n, Color(0.75, 0.25, 1.0) if k.st.alien else Color(1.0, 0.45, 0.12)))
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_colors = true
 			mm.use_custom_data = true
 			mm.mesh = load("res://assets/horde/%s_lod%d.res" % [n, lod])
-			mm.instance_count = 2 if n == "matriarch" else (24 if n == "survivor" else (40 if lod == 0 else 220))
+			mm.instance_count = MOST.get(n, 40 if lod == 0 else 220)
 			mm.visible_instance_count = 0
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
@@ -316,7 +360,7 @@ func spawn(kind_name: String, at: Vector3, opts := {}) -> Foe:
 	f.max_hp = float(k.st.hp) * hp_scale * _rng.randf_range(0.9, 1.1) * float(opts.get("hp", 1.0))
 	f.hp = f.max_hp
 	f.damage = damage_scale
-	f.size = 1.0 if kind_name == "matriarch" else _rng.randf_range(0.93, 1.08)
+	f.size = 1.0 if BOSSES.has(kind_name) else _rng.randf_range(0.93, 1.08)
 	f.speed = float(k.st.speed) * _rng.randf_range(0.86, 1.18) * float(opts.get("speed", 1.0))
 	if kind_name == "walker" and _rng.randf() < float(opts.get("angry", 0.0)):
 		f.speed = _rng.randf_range(3.1, 4.5)      # plenty of the dead can still run
@@ -336,11 +380,13 @@ func spawn(kind_name: String, at: Vector3, opts := {}) -> Foe:
 	f.state = SPAWN
 	if opts.get("instant", false):
 		f.frame = f.clip.n
+	if GLOWS.has(kind_name):
+		brood.start(f)
 	if game.missions and game.missions.twist != "" and game.phase != game.Phase.TITLE:
 		game.missions.change(f)
 	foes.append(f)
 	alive_count += 1
-	if kind_name == "matriarch":
+	if BOSSES.has(kind_name):
 		boss = f
 	return f
 
@@ -386,6 +432,19 @@ func vanish(f: Foe) -> void:
 		alive_count -= 1
 
 
+var _heard := 0
+
+
+## A shot without a silencer: strays within earshot look up and come
+func hear(at: Vector3) -> void:
+	if Time.get_ticks_msec() < _heard:
+		return
+	_heard = Time.get_ticks_msec() + 400
+	for f in foes:
+		if f.wander and not f.alerted and f.alive and f.pos.distance_squared_to(at) < 46.0 * 46.0:
+			f.alerted = true
+
+
 ## Whoever has fallen far behind is sent round to meet you again somewhere else.
 func recycle(at: Vector3, r: float) -> void:
 	for f in foes:
@@ -394,6 +453,8 @@ func recycle(at: Vector3, r: float) -> void:
 
 
 func clear() -> void:
+	brood.clear()
+	yard_open = false
 	foes.clear()
 	friends.clear()
 	bolts.clear()
@@ -441,6 +502,8 @@ func update(dt: float) -> void:
 				skip = 3
 			elif d2 > 64.0:
 				skip = 2
+			if f == boss:
+				skip = 1
 			if skip == 1 or (_tick + f.id) % skip == 0:
 				_think(f, f.due, sqrt(d2))
 				f.due = 0.0
@@ -451,6 +514,7 @@ func update(dt: float) -> void:
 			foes[i] = foes[foes.size() - 1]
 			foes.pop_back()
 		i -= 1
+	brood.tick(dt)
 	_move_bolts(dt)
 	_draw_all(dt)
 
@@ -458,6 +522,7 @@ func update(dt: float) -> void:
 func _think(f: Foe, dt: float, dist: float) -> void:
 	var st := f.kind.st
 	f.t += dt
+	f.above += dt
 	f.cool -= dt
 	f.shot_cool -= dt
 	f.flash = maxf(0.0, f.flash - dt * 7.0)
@@ -482,9 +547,10 @@ func _think(f: Foe, dt: float, dist: float) -> void:
 	f.frame += f.rate * dt * slow * (f.speed_mul if f.clip.loop else 1.0)
 	f.mixing = maxf(0.0, f.mixing - dt * 7.0)
 	f.groan -= dt
+	f.angry = maxf(0.0, f.angry - dt)
 	if f.groan <= 0.0:
 		f.groan = _rng.randf_range(3.0, 9.0)
-		if dist < 32.0:
+		if dist < 32.0 and not f.under:
 			game.voice(f, "idle")
 	f.vel = Vector3.ZERO
 	if slow == 0.0:
@@ -520,6 +586,8 @@ func _think(f: Foe, dt: float, dist: float) -> void:
 				_walk(f)
 		LEAP:
 			_in_the_air(f)
+		SCREAM, UNDER, RISE, DIVE, AIR:
+			brood.act(f, dt * slow, dist)
 		CLIMBING:
 			f.pos.y += 3.0 * dt * slow * (1.4 if f.speed > 3.0 else 1.0)
 			f.pos.x += f.dir.x * 0.35 * dt
@@ -541,7 +609,33 @@ func _think(f: Foe, dt: float, dist: float) -> void:
 		_stand(f, dt)
 
 
+func walk(f: Foe) -> void:
+	_walk(f)
+
+
+func turn(f: Foe, at: Vector3, k: float) -> void:
+	_turn(f, at, k)
+
+
+func flee(f: Foe, dt: float) -> void:
+	_flee(f, dt)
+
+
+func sees_player(f: Foe) -> bool:
+	return _sees_player(f)
+
+
+func way(f: Foe, goal: Vector3, gap: Vector2, far: float) -> Vector2:
+	return _way(f, goal, gap, far, false)
+
+
 func _walk(f: Foe) -> void:
+	if f.name == "burrower":
+		brood.up(f)
+		return
+	if f.name == "harbinger":
+		f.state = AIR
+		return
 	f.state = MOVE
 	f.t = 0.0
 	var run: bool = f.kind.st.gait == "run" or f.speed > 3.0
@@ -590,7 +684,7 @@ func _open(f: Foe, x: float, z: float) -> bool:
 	var j := int(z + 256.0)
 	if i < 1 or j < 1 or i > 510 or j > 510:
 		return false
-	if absf(x) < 26.6 and absf(z) < 26.6:
+	if absf(x) < 26.6 and absf(z) < 26.6 and not yard_open:
 		return false
 	return hgt.decode_s16((j * 512 + i) * 2) * 0.01 - f.pos.y < 0.75
 
@@ -618,6 +712,11 @@ func _steer(f: Foe, dt: float, dist: float) -> void:
 	var gap := Vector2(goal.x - f.pos.x, goal.z - f.pos.z)
 	var far := gap.length()
 	var rise := goal.y - f.pos.y
+	if f.name == "burrower":
+		brood.rooted(f, dt, dist)
+		return
+	if f.name == "screamer" and brood.screamer(f, dt, dist):
+		return
 	if st.has("fly"):
 		_fly(f, dt, dist)
 		return
@@ -627,7 +726,7 @@ func _steer(f: Foe, dt: float, dist: float) -> void:
 	if f.big and _leap(f, dt, dist):
 		return
 	# Attack when close enough
-	var reach: float = st.reach * (f.size if f.size > 1.15 else 1.0) + (1.1 if to_relay else 0.0)
+	var reach: float = st.reach * (f.size if f.size > 1.15 else 1.0) + ((1.1 if game.missions.id != "siege" else 2.4) if to_relay else 0.0)
 	if far < reach and absf(rise) < 2.6 + st.reach * 0.5 and f.cool <= 0.0 and (to_relay or (pl.alive and not pl.in_yard)) and _may_swing(f, to_relay):
 		f.state = ATTACK
 		f.t = 0.0
@@ -670,7 +769,9 @@ func _steer(f: Foe, dt: float, dist: float) -> void:
 		hold = dist > 7.0
 	if far < reach * 0.8:
 		hold = true
-	var sp := f.speed
+	var sp := f.speed * (1.0 if f.angry <= 0.0 else 1.5)
+	if f.angry > 0.0 and f.clip.speed > 0.0:
+		f.speed_mul = clampf(sp / (f.clip.speed * f.size), 0.6, 2.4)
 	if f.name == "matriarch" and dist > 24.0:
 		sp = f.speed * 2.1
 		if f.clip != f.kind.gait_run:
@@ -850,7 +951,7 @@ func _step(f: Foe, x: float, z: float) -> bool:
 	var j := int(z + 256.0)
 	if i < 1 or j < 1 or i > 510 or j > 510:
 		return false
-	if absf(x) < 26.6 and absf(z) < 26.6:
+	if absf(x) < 26.6 and absf(z) < 26.6 and not yard_open:
 		return false                     # the Yard's shield
 	if i != int(f.pos.x + 256.0) or j != int(f.pos.z + 256.0):
 		var h := hgt.decode_s16((j * 512 + i) * 2) * 0.01
@@ -895,7 +996,7 @@ func _fly(f: Foe, dt: float, dist: float) -> void:
 		want = Vector2(-d.y, d.x) * signf(f.lane) * f.speed * 0.7 - d * f.speed * (0.5 if dist < 8.0 else 0.0)
 	f.dir = f.dir.lerp(want, minf(1.0, dt * 2.0))
 	var n := f.pos + Vector3(f.dir.x, 0, f.dir.y) * dt
-	if absf(n.x) < 30.0 and absf(n.z) < 30.0:
+	if absf(n.x) < 30.0 and absf(n.z) < 30.0 and not yard_open:
 		f.dir = -f.dir
 		return
 	f.vel = Vector3(f.dir.x, 0, f.dir.y)
@@ -927,6 +1028,8 @@ func _way(f: Foe, goal: Vector3, gap: Vector2, far: float, to_relay: bool) -> Ve
 	var d := Vector2.ZERO
 	if far < 2.4:
 		d = gap.normalized()
+	elif to_relay and game.missions.id == "siege":
+		d = _to_core(f.pos) if far > 4.6 else gap.normalized()
 	elif to_relay and game.missions.id in ["uplink", "cells"]:
 		d = _field_dir(game.relay_index, f.pos) if far > 7.0 else gap.normalized()
 	elif to_relay and far < 9.0:
@@ -944,6 +1047,89 @@ func _way(f: Foe, goal: Vector3, gap: Vector2, far: float, to_relay: bool) -> Ve
 	if far > 7.0:
 		d = d.rotated(f.lane * 0.32)
 	return d
+
+
+const YARD := 28                # half the square the siege is fought in
+var _yard_was := {}
+var _yard_far := PackedInt32Array()     # steps to the generator, for every square in there
+
+## The shield falls: the walking grid reaches into the Yard, and every square there knows the way to the generator.
+func open_yard(on: bool) -> void:
+	yard_open = on
+	if not on:
+		for c: int in _yard_was:
+			steps[c] = _yard_was[c][0]
+			world.reach[c] = _yard_was[c][1]
+		_yard_was.clear()
+		return
+	for j in range(256 - YARD, 256 + YARD):
+		for i in range(256 - YARD, 256 + YARD):
+			var c := j * 512 + i
+			_yard_was[c] = [steps[c], world.reach[c]]
+	for c: int in _yard_was:
+		var a := hgt.decode_s16(c * 2)
+		var m := 0
+		for k in 8:
+			var o: Vector2i = O8[k]
+			var b := hgt.decode_s16((c + o.y * 512 + o.x) * 2)
+			if b - a > 80:
+				continue
+			if o.x != 0 and o.y != 0 and maxi(hgt.decode_s16((c + o.x) * 2), hgt.decode_s16((c + o.y * 512) * 2)) - maxi(a, b) > 80:
+				continue
+			m |= 1 << k
+		steps[c] = m
+		world.reach[c] = 1 if a < 120 else 0
+	_yard_far.resize(YARD * YARD * 4)
+	_yard_far.fill(-1)
+	var line := PackedInt32Array()
+	for q: Vector2i in [Vector2i(0, 3), Vector2i(0, -4), Vector2i(3, 0), Vector2i(-4, 0), Vector2i(3, 3), Vector2i(-4, -4), Vector2i(3, -4), Vector2i(-4, 3)]:
+		var c := (q.y + YARD) * YARD * 2 + q.x + YARD
+		_yard_far[c] = 0
+		line.append(c)
+	var head := 0
+	while head < line.size():
+		var c := line[head]
+		head += 1
+		var i := c % (YARD * 2)
+		@warning_ignore("integer_division")
+		var j := c / (YARD * 2)
+		for k in [0, 2, 4, 6]:
+			var o: Vector2i = O8[k]
+			var a := i + o.x
+			var b := j + o.y
+			if a < 0 or b < 0 or a >= YARD * 2 or b >= YARD * 2 or _yard_far[b * YARD * 2 + a] >= 0:
+				continue
+			# can somebody there step over here?
+			if steps[(b + 256 - YARD) * 512 + a + 256 - YARD] & (1 << ((int(k) + 4) % 8)):
+				_yard_far[b * YARD * 2 + a] = _yard_far[c] + 1
+				line.append(b * YARD * 2 + a)
+
+
+## Through the nearest gate, and then to the generator
+func _to_core(p: Vector3) -> Vector2:
+	if maxf(absf(p.x), absf(p.z)) > YARD - 1.5:
+		var g: Array = world.data.gates[_closest_gate(p)]
+		var to := Vector2(float(g[0]) * 0.9 - p.x, float(g[2]) * 0.9 - p.z)
+		var d := _field_dir(6 + _closest_gate(p), p)
+		return to.normalized() if to.length() < 11.0 or d == Vector2.ZERO else d
+	var i := int(p.x) + YARD if p.x >= 0.0 else int(floorf(p.x)) + YARD
+	var j := int(p.z) + YARD if p.z >= 0.0 else int(floorf(p.z)) + YARD
+	var best := _yard_far[clampi(j, 0, YARD * 2 - 1) * YARD * 2 + clampi(i, 0, YARD * 2 - 1)]
+	if best < 0:
+		best = 99999
+	var out := Vector2(-p.x, -p.z).normalized()
+	var mask := steps[(j + 256 - YARD) * 512 + i + 256 - YARD]
+	for k in 8:
+		if mask & (1 << k):
+			var o: Vector2i = O8[k]
+			var a := i + o.x
+			var b := j + o.y
+			if a >= 0 and b >= 0 and a < YARD * 2 and b < YARD * 2:
+				var d := _yard_far[b * YARD * 2 + a]
+				if d >= 0 and d < best:
+					best = d
+					out = Vector2(o).normalized()
+	return out
 
 
 func _closest_gate(p: Vector3) -> int:
@@ -1122,11 +1308,14 @@ func _strike(f: Foe) -> void:
 		return
 	var goal := _goal(f)
 	var gap := Vector2(goal.x - f.pos.x, goal.z - f.pos.z).length()
-	if f.hunts_relay and game.relay_up and gap < st.reach + 2.2:
+	if f.hunts_relay and game.relay_up and gap < st.reach + (2.2 if game.missions.id != "siege" else 3.4):
 		game.missions.strike_goal(f, dmg)
 		return
 	var pl: Node3D = game.player
 	var d := Vector2(pl.global_position.x - f.pos.x, pl.global_position.z - f.pos.z).length()
+	if game.dog.visible and game.dog.at.distance_to(f.pos) < st.reach * 1.2 * maxf(1.0, f.size):
+		game.dog.harm(dmg * 0.7)
+		_turn(f, game.dog.at, 0.3)
 	if d < st.reach * 1.3 * maxf(1.0, f.size) and absf(pl.global_position.y - f.pos.y) < 2.4 + st.reach * 0.5:
 		pl.take_hit(dmg, f.pos, "colossus" if f.big else (f.title if f.title != "" else f.name))
 
@@ -1165,7 +1354,7 @@ func _move_bolts(dt: float) -> void:
 			b.vel = v.lerp((chest - p).normalized() * v.length(), minf(1.0, dt * b.seek)).normalized() * v.length()
 		var n: Vector3 = p + b.vel * dt
 		var hit := false
-		if absf(n.x) < 26.5 and absf(n.z) < 26.5:
+		if absf(n.x) < 26.5 and absf(n.z) < 26.5 and not yard_open:
 			hit = true
 		elif pl.alive and Geometry3D.get_closest_point_to_segment(chest, p, n).distance_to(chest) < 0.75:
 			pl.take_hit(b.damage, p, "plasma")
@@ -1188,7 +1377,7 @@ func _move_bolts(dt: float) -> void:
 func ray(from: Vector3, dir: Vector3, length: float, most := 1, fat := 0.0, among: Array[Foe] = []) -> Array:
 	var out := []
 	for f in (foes if among.is_empty() else among):
-		if not f.alive:
+		if not f.alive or f.under:
 			continue
 		var to := f.pos - from
 		to.y += f.kind.height * f.size * 0.5
@@ -1207,6 +1396,21 @@ func ray(from: Vector3, dir: Vector3, length: float, most := 1, fat := 0.0, amon
 			if cd >= 0.0 and cd < length:
 				out.append({"foe": f, "dist": cd, "head": true, "core": true, "at": from + dir * cd})
 				continue
+		if f.name == "harbinger":
+			# The furnace in its belly, the body, and a wing on either side
+			var fd := _ray_ball(from, dir, head, f.kind.head_r + 0.12 + fat)
+			if fd >= 0.0 and fd < length:
+				out.append({"foe": f, "dist": fd, "head": true, "core": true, "at": from + dir * fd})
+				continue
+			var fw := Vector3(sin(f.yaw), 0, cos(f.yaw))
+			var rt := Vector3(fw.z, 0, -fw.x)
+			var mid := f.body_pos()
+			var bd := _ray_capsule(from, dir, mid + fw * 2.4, mid - fw * 5.0, 1.75 + fat)
+			if bd < 0.0:
+				bd = _ray_capsule(from, dir, mid - rt * 6.0, mid + rt * 6.0, 1.0 + fat)
+			if bd >= 0.0 and bd < length:
+				out.append({"foe": f, "dist": bd, "head": false, "core": false, "at": from + dir * bd})
+			continue
 		var hd := _ray_ball(from, dir, head, hr) if not f.headless else -1.0
 		if hd >= 0.0 and hd < length:
 			out.append({"foe": f, "dist": hd, "head": f.name != "drifter" and f.name != "matriarch", "core": false, "at": from + dir * hd})
@@ -1229,7 +1433,7 @@ func ray(from: Vector3, dir: Vector3, length: float, most := 1, fat := 0.0, amon
 func sift(from: Vector3, dir: Vector3, length: float, cone: float) -> Array[Foe]:
 	var out: Array[Foe] = []
 	for f in foes:
-		if f.alive:
+		if f.alive and not f.under:
 			var to := f.pos - from
 			to.y += f.kind.height * 0.5
 			var along := to.dot(dir)
@@ -1267,7 +1471,7 @@ func near_aim(from: Vector3, dir: Vector3, cone: float, length: float) -> Dictio
 	var best := {}
 	var best_a := cone
 	for f in foes:
-		if not f.alive or f.state == SPAWN and f.frame < f.clip.n * 0.4:
+		if not f.alive or f.under or f.state == SPAWN and f.frame < f.clip.n * 0.4:
 			continue
 		var at := f.body_pos().lerp(f.head_pos(), 0.45)
 		var to := at - from
@@ -1288,7 +1492,7 @@ func near_aim(from: Vector3, dir: Vector3, cone: float, length: float) -> Dictio
 func around(p: Vector3, r: float) -> Array[Foe]:
 	var out: Array[Foe] = []
 	for f in foes:
-		if f.alive:
+		if f.alive and not f.under:
 			var c := f.pos + Vector3(0, f.kind.height * 0.45, 0)
 			if c.distance_squared_to(p) < (r + f.kind.st.radius) * (r + f.kind.st.radius):
 				out.append(f)
@@ -1296,7 +1500,7 @@ func around(p: Vector3, r: float) -> Array[Foe]:
 
 
 func hurt(f: Foe, amount: float, cause: String, head: bool, dir: Vector3, knock := 1.0) -> void:
-	if not f.alive or amount <= 0.0:
+	if not f.alive or amount <= 0.0 or f.under:
 		return
 	if f.elite == "armoured" and cause in ["gun", "arc"] and not head and f.ice <= 0.0:
 		amount *= 0.30
@@ -1313,13 +1517,15 @@ func hurt(f: Foe, amount: float, cause: String, head: bool, dir: Vector3, knock 
 			f.hunts_relay = false            # now it is angry with you instead
 	if f.hp <= 0.0:
 		_kill(f, cause, head, dir, amount)
-		if solid and f.name != "matriarch" and not f.big:
+		if solid and not BOSSES.has(f.who()):
 			f.gone = true
 			game.shatter(f)
 		return
 	if solid:
 		game.fx.ice_bits(f.body_pos(), 2)
 		return
+	if f.name == "harbinger":
+		brood.wounded(f)
 	if f == boss and not f.enraged and f.hp < f.max_hp * 0.45:
 		f.enraged = true
 		f.speed *= 1.35
@@ -1329,9 +1535,9 @@ func hurt(f: Foe, amount: float, cause: String, head: bool, dir: Vector3, knock 
 		var p := Vector3(dir.x, 0, dir.z) * knock * 1.6 / mass
 		f.push += p
 	# Stagger: heavy hits interrupt an attack
-	if f.state != HIT and f.state != CLIMBING and f.state != SPAWN and f.state != LEAP and f != boss:
+	if f.state not in [HIT, CLIMBING, SPAWN, LEAP, UNDER, RISE, DIVE, AIR] and f != boss:
 		var share := amount / (f.max_hp * (1.0 if mass < 3.0 else 0.35))
-		if share > 0.34 or _rng.randf() < share * 0.9:
+		if share > 0.34 or _rng.randf() < share * 0.9 or f.state == SCREAM and (head or share > 0.12):
 			f.state = HIT
 			f.t = 0.0
 			f.play(f.kind.clips.hit, 0.08)
@@ -1341,24 +1547,72 @@ func _kill(f: Foe, cause: String, head: bool, dir: Vector3, amount: float) -> vo
 	f.alive = false
 	f.hp = 0.0
 	f.t = 0.0
+	f.was = f.state
 	f.state = DYING
 	f.from_dir = dir
 	alive_count -= 1
 	if f == boss:
 		boss = null
-	if head and f.name != "matriarch" and f.name != "drifter":
+	if head and f.name not in ["matriarch", "drifter", "burrower", "harbinger"]:
 		f.headless = true
+	if f.name == "burrower":
+		game.sfx.stop_hum("dig%d" % f.id)
 	var c := f.kind.clips
 	var back := dir.x * sin(f.yaw) + dir.z * cos(f.yaw) < 0.0
+	if cause in ["gun", "arc", "blast"] and game.loot.gilds(f):
+		f.gold = true                    # it stays just as it stood
+		f.headless = false
+		f.rate = 0.0
+		f.push = Vector3.ZERO
+		f.flash = 0.0
+		died.emit(f, cause, head)
+		return
 	f.play(c.death2 if c.has("death2") and back else c.death, 0.08)
 	f.rate *= _rng.randf_range(0.95, 1.35)
 	f.push += Vector3(dir.x, 0, dir.z) * clampf(amount / 40.0, 0.6, 5.0) / maxf(1.0, float(f.kind.st.mass))
-	if cause in ["blast", "streak"] and f.kind.st.mass < 3.0 and f.elite == "":
-		f.push += Vector3(dir.x, 0, dir.z) * 7.0
-		if _rng.randf() < 0.55:
+	if cause in ["blast", "streak", "s9"] and f.kind.st.mass < 3.0 and f.elite == "":
+		if _rng.randf() < 0.42:
 			f.gone = true
 			game.fx.gib(f.body_pos(), f.kind.st.alien, 1.0)
+		else:
+			fling(f, Vector3(dir.x, 0, dir.z) * _rng.randf_range(4.5, 8.5) + Vector3.UP * _rng.randf_range(4.5, 8.0))
 	died.emit(f, cause, head)
+
+
+## Sends a body flying, head over heels.
+func fling(f: Foe, v: Vector3) -> void:
+	var m := maxf(1.0, float(f.kind.st.mass) * 0.45)
+	f.air = v / m
+	f.push = Vector3.ZERO
+	f.spin = _rng.randf_range(5.0, 10.5) / sqrt(m) * (1.0 if _rng.randf() < 0.75 else -1.0)
+	f.axis = Vector3(v.z, _rng.randf_range(-2.0, 2.0), -v.x).normalized() if absf(v.x) + absf(v.z) > 0.1 else Vector3.RIGHT
+	f.bounced = 0
+
+
+func _tumble(f: Foe, dt: float) -> void:
+	f.air.y -= 19.0 * dt
+	var n := f.pos + f.air * dt
+	if world.height(n.x, n.z) > f.pos.y + 1.2:       # against a wall
+		f.air.x *= -0.25
+		f.air.z *= -0.25
+		n = f.pos + Vector3(0, f.air.y * dt, 0)
+	f.pos = n
+	f.roll += f.spin * dt
+	var g := world.height(n.x, n.z)
+	if f.pos.y > g or f.air.y > 0.0:
+		return
+	f.pos.y = g
+	if f.bounced < 2 and f.air.y < -3.0:
+		f.bounced += 1
+		f.air = Vector3(f.air.x * 0.5, -f.air.y * 0.28, f.air.z * 0.5)
+		f.spin *= 0.55
+		if f.pos.distance_squared_to(game.player.global_position) < 900.0:
+			game.fx.bleed(f.pos, f.kind.st.alien, 0.6)
+			game.sfx.play_at("land", f.pos, -3.0, 0.15)
+		return
+	f.push = Vector3(f.air.x, 0, f.air.z) * 0.6
+	f.air = Vector3.ZERO
+	f.roll = wrapf(f.roll, -PI, PI)
 
 
 func _corpse(f: Foe, dt: float, nth: int) -> void:
@@ -1366,6 +1620,17 @@ func _corpse(f: Foe, dt: float, nth: int) -> void:
 	f.frame += f.rate * dt
 	f.mixing = maxf(0.0, f.mixing - dt * 7.0)
 	f.flash = maxf(0.0, f.flash - dt * 7.0)
+	if f.gold:
+		if f.t > 2.2 + 0.05 * (f.id % 20):
+			f.gone = true
+			game.fx.coins(f.body_pos(), 12)
+			game.sfx.play_at("coin", f.pos, -2.0, 0.12)
+		return
+	if f.air != Vector3.ZERO:
+		_tumble(f, dt)
+		return
+	if f.roll != 0.0:
+		f.roll = move_toward(f.roll, 0.0, dt * 7.0)
 	if f.push.length_squared() > 0.05:
 		var n := f.pos + f.push * dt
 		if _open(f, n.x, n.z):
@@ -1374,10 +1639,10 @@ func _corpse(f: Foe, dt: float, nth: int) -> void:
 		f.push *= maxf(0.0, 1.0 - dt * 4.0)
 	_stand(f, dt)
 	var hold := 9.0 if nth < corpse_cap else 0.9
-	if f.name == "matriarch" or f.big:
+	if BOSSES.has(f.who()):
 		hold = 6.0
 	if f.t > hold or f.dissolve > 0.0:
-		f.dissolve += dt * (0.8 if f.name != "matriarch" else 0.35)
+		f.dissolve += dt * (0.8 if not BOSSES.has(f.name) else 0.35)
 		if f.dissolve >= 1.0:
 			f.gone = true
 
@@ -1418,6 +1683,8 @@ func _draw_all(dt: float) -> void:
 	var far2 := lod_far * lod_far
 	var blobs := 0
 	for f: Foe in (foes if friends.is_empty() else foes + friends):
+		if f.under:
+			continue
 		var d := f.pos - cp
 		var ahead := d.dot(fw)
 		var pad := f.kind.height * 1.2
@@ -1429,7 +1696,7 @@ func _draw_all(dt: float) -> void:
 		var d2 := d.length_squared()
 		var k := f.kind
 		var lod := 0
-		if f.name == "matriarch":
+		if BOSSES.has(f.name):
 			lod = 0 if d2 < 1600.0 else (1 if d2 < 8100.0 else 2)
 		elif d2 > far2:
 			lod = 2
@@ -1440,17 +1707,26 @@ func _draw_all(dt: float) -> void:
 			continue
 		k.count[lod] = i + 1
 		var mm := k.meshes[lod]
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, f.yaw) * f.size, f.pos + f.vel * f.due if f.alive else f.pos))
-		var c := f.tint
+		var b := Basis(Vector3.UP, f.yaw) * f.size
+		var o := f.pos + f.vel * f.due if f.alive else f.pos
+		if f.roll != 0.0:                    # turning over in the air, about its middle
+			var r := Basis(f.axis, f.roll)
+			var c := Vector3(0, k.height * 0.42 * f.size, 0)
+			b = r * b
+			o += c - r * c
+		mm.set_instance_transform(i, Transform3D(b, o))
+		var hue := f.tint
 		if f.chill > 0.0 and f.ice <= 0.0:
-			c = Color(0.35, 0.75, 1.0)
-		c.a = f.dissolve
-		mm.set_instance_color(i, c)
-		mm.set_instance_custom_data(i, Color(f.row_now(), f.old_row, f.mixing, (1.0 if f.headless else 0.0) + (2.0 if f.ice > 0.0 else 0.0) + (4.0 if (f.elite != "" or f.loot) and f.alive else 0.0) + minf(0.95, f.flash)))
+			hue = Color(0.35, 0.75, 1.0)
+		elif f.angry > 0.0:
+			hue = hue.lerp(Color(1.0, 0.28, 0.20), 0.55)
+		hue.a = f.dissolve
+		mm.set_instance_color(i, hue)
+		mm.set_instance_custom_data(i, Color(f.row_now(), f.old_row, f.mixing, (8.0 if f.gold else 0.0) + (1.0 if f.headless else 0.0) + (2.0 if f.ice > 0.0 else 0.0) + (4.0 if (f.elite != "" or f.loot) and f.alive else 0.0) + minf(0.95, f.flash)))
 		if lod >= shadow_lods and blobs < 260 and d2 < 6400.0 and f.alive:
-			var r: float = f.kind.st.radius * 3.6
+			var wide: float = f.kind.st.radius * 3.6
 			var gy := world.height(f.pos.x, f.pos.z) if k.st.has("fly") else f.pos.y
-			_blob_mm.set_instance_transform(blobs, Transform3D(Basis.from_scale(Vector3(r, 1.0, r)), Vector3(f.pos.x, gy + 0.05, f.pos.z)))
+			_blob_mm.set_instance_transform(blobs, Transform3D(Basis.from_scale(Vector3(wide, 1.0, wide)), Vector3(f.pos.x, gy + 0.05, f.pos.z)))
 			blobs += 1
 	for n: String in kinds:
 		var k: Kind = kinds[n]
@@ -1461,7 +1737,7 @@ func _draw_all(dt: float) -> void:
 			k.nodes[lod].visible = k.count[lod] > 0
 	_blob_mm.visible_instance_count = blobs
 	for i in bolts.size():
-		var b := bolts[i]
-		_bolt_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * float(b.size)), b.pos))
-		_bolt_mm.set_instance_color(i, b.color)
+		var q := bolts[i]
+		_bolt_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * float(q.size)), q.pos))
+		_bolt_mm.set_instance_color(i, q.color)
 	_bolt_mm.visible_instance_count = bolts.size()
