@@ -1,0 +1,45 @@
+# Where the sounds come from
+
+Everything here is CC0 (public domain). Nobody asks to be named, but they deserve it.
+
+- **The Free Firearm Sound Library**, Ben Jaszczak and Still North Media: every gunshot, magazine, bolt and pump (mirror: github.com/buddingmonkey/FreeFirearmsSFXLibrary)
+- **100 CC0 metal and wood SFX**, rubberduck: https://opengameart.org/content/100-cc0-metal-and-wood-sfx
+- **100 CC0 SFX**, rubberduck: https://opengameart.org/content/100-cc0-sfx
+- **100 CC0 SFX #2**, rubberduck: https://opengameart.org/content/100-cc0-sfx-2
+- **15 vocal male strain/hurt/pain/jump sounds**, qubodup: https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds
+- **30 CC0 SFX loops**, rubberduck: https://opengameart.org/content/30-cc0-sfx-loops
+- **37 hits/punches**, qubodup: https://opengameart.org/content/37-hitspunches
+- **40 CC0 water / splash / slime SFX**, rubberduck: https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+- **42 Snow and Gravel Footsteps**, qubodup: https://opengameart.org/content/42-snow-and-gravel-footsteps
+- **75 CC0 breaking / falling / hit sfx**, rubberduck: https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
+- **8 wet squish, slurp impacts**, qubodup: https://opengameart.org/content/8-wet-squish-slurp-impacts
+- **80 CC0 creature SFX**, rubberduck: https://opengameart.org/content/80-cc0-creature-sfx
+- **80 CC0 creture SFX #2**, rubberduck: https://opengameart.org/content/80-cc0-creture-sfx-2
+- **Alien Animal Sounds**, wubitog: https://opengameart.org/content/alien-animal-sounds
+- **Alien sounds**, OpenGameArt: https://opengameart.org/content/alien-sounds
+- **Chunky Explosion**, Joth: https://opengameart.org/content/chunky-explosion
+- **Deep Bone Crack/Break SFX**, Zane Little Music: https://opengameart.org/content/deep-bone-crackbreak-sfx
+- **Explosion somewhere far**, pauliuw: https://opengameart.org/content/explosion-somewhere-far
+- **Fireball**, diligentcircle: https://opengameart.org/content/fireball-1
+- **Fleshy Bone Break/Snap SFX**, Zane Little Music: https://opengameart.org/content/fleshy-bone-breaksnap-sfx
+- **Ghost Monster Voice Moaning & Growling**, qubodup: https://opengameart.org/content/ghost-monster-voice-moaning-growling
+- **Helicopter Sounds**, aquinn: https://opengameart.org/content/helicopter-sounds
+- **Ice breaking/shattering**, IgnasD: https://opengameart.org/content/ice-breakingshattering
+- **Mechanical Explosion**, Spring Spring: https://opengameart.org/content/mechanical-explosion
+- **Metal Clang Explosions Zing**, qubodup: https://opengameart.org/content/metal-clang-explosions-zing
+- **Metal footsteps on concrete**, Thimras: https://opengameart.org/content/metal-footsteps-on-concrete
+- **Monster or beast sounds**, pauliuw: https://opengameart.org/content/monster-or-beast-sounds
+- **Monster snarls**, Darsycho: https://opengameart.org/content/monster-snarls
+- **Monster Sound Effects 2**, Ogrebane: https://opengameart.org/content/monster-sound-effects-2
+- **Muffled Distant Explosion**, NenadSimic: https://opengameart.org/content/muffled-distant-explosion
+- **Rain + Long Thunder**, WuxiaScrub: https://opengameart.org/content/rain-long-thunder
+- **Rain (loopable)**, Ylmir: https://opengameart.org/content/rain-loopable
+- **Sirens and Alarm Noise**, aquinn: https://opengameart.org/content/sirens-and-alarm-noise
+- **Soundpack 03**, crazyduckgames: https://opengameart.org/content/soundpack-03
+- **Squish Sounds Effects**, EZduzziteh: https://opengameart.org/content/squish-sounds-effects
+- **Swish - bamboo stick weapon swhoshes**, qubodup: https://opengameart.org/content/swish-bamboo-stick-weapon-swhoshes
+- **Synthesized Fire Sound Effect**, Spring Spring: https://opengameart.org/content/synthesized-fire-sound-effect
+- **Tiny Naval Battle Sounds Set**, qubodup: https://opengameart.org/content/tiny-naval-battle-sounds-set
+- **wind whoosh loop**, SketchMan3: https://opengameart.org/content/wind-whoosh-loop
+- **Zombie / Skeleton / Monster Voice Effects**, ArcadeParty: https://opengameart.org/content/zombie-skeleton-monster-voice-effects
+- **Zombies Sound Pack**, artisticdude: https://opengameart.org/content/zombies-sound-pack

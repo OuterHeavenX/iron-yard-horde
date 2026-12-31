@@ -1,0 +1,184 @@
+class_name Progress
+extends RefCounted
+## What survives death: level, skill points, gear, weapons and money. Saved after every wave and purchase.
+
+const PATH := "user://horde_save.json"
+
+## each: [name, branch, ranks, text with %s, value per rank]
+const SKILLS := {
+	"deadeye": ["DEADEYE", "ASSAULT", 5, "Headshots do %d%% more damage", 14],
+	"rapid": ["RAPID HANDS", "ASSAULT", 5, "Reload and swap %d%% faster", 8],
+	"crit": ["OPENING", "ASSAULT", 5, "%d%% of hits do double damage", 5],
+	"blast": ["OVERPRESSURE", "ASSAULT", 4, "Explosions %d%% stronger and wider", 15],
+	"blood": ["BLOODLUST", "ASSAULT", 4, "Each kill in a hurry adds fire rate, up to %d%%", 9],
+	"chain": ["CHAIN REACTION", "ASSAULT", 3, "%d%% of headshot kills burst like a grenade", 14],
+	"vital": ["VITALITY", "SURVIVOR", 6, "%d more health", 15],
+	"skin": ["IRON SKIN", "SURVIVOR", 5, "%d%% less damage taken", 5],
+	"fleet": ["FLEET FOOT", "SURVIVOR", 4, "Move %d%% faster", 4],
+	"lungs": ["SECOND LUNG", "SURVIVOR", 4, "Sprint %d%% longer, heal sooner", 30],
+	"leech": ["LEECH", "SURVIVOR", 4, "Heal %d for each kill you shoot", 1],
+	"wind": ["SECOND WIND", "SURVIVOR", 2, "Get back up %d time(s) in a run", 1],
+	"turret": ["FIELD TURRET", "ENGINEER", 5, "Set down a turret that lasts %d seconds", 9],
+	"relay": ["HARDENED RELAY", "ENGINEER", 4, "Relay is %d%% tougher and mends itself", 22],
+	"scav": ["SCAVENGER", "ENGINEER", 5, "%d%% more scrap and supplies", 14],
+	"nades": ["GRENADIER", "ENGINEER", 4, "Carry %d more grenades, and they restock", 1],
+	"ammo": ["DEEP POCKETS", "ENGINEER", 4, "Carry %d%% more ammo", 18],
+	"streak": ["STREAK ARCHITECT", "ENGINEER", 4, "Kill streaks come %d%% sooner", 7],
+}
+const TURRET_BASE := 15
+
+const GEAR := {
+	"helmet": ["HELMET", "+%d health", 12],
+	"vest": ["VEST", "%d%% less damage", 5],
+	"gloves": ["GLOVES", "%d%% steadier aim, quicker hands", 6],
+	"boots": ["BOOTS", "%d%% faster on your feet", 3],
+	"pack": ["PACK", "%d%% more ammo and supplies", 10],
+}
+const GEAR_COST := [160, 380, 800, 1600, 3000]
+const GEAR_MAX := 5
+
+var xp := 0
+var level := 1
+var ap := 0
+var scrap := 0
+var cores := 0
+var skills := {}
+var gear := {}
+var weapons := {"pistol": {"level": 1, "element": ""}, "rifle": {"level": 1, "element": ""}}
+var loadout := ["rifle", ""]
+var best_wave := 0
+var kills := 0
+var runs := 0
+var best_streak := 0
+var bosses := 0
+var seen_intro := false
+var rescued := 0                   # people living in the Yard because of you
+var mods := {}
+
+
+func _init() -> void:
+	recalc()
+
+
+static func need(l: int) -> int:
+	return 150 + 70 * l + 9 * l * l
+
+
+func add_xp(n: int) -> int:
+	xp += n
+	var ups := 0
+	while xp >= need(level):
+		xp -= need(level)
+		level += 1
+		ap += 2 if level % 5 == 0 else 1
+		ups += 1
+	return ups
+
+
+func rank(id: String) -> int:
+	return int(skills.get(id, 0))
+
+
+func gear_rank(id: String) -> int:
+	return int(gear.get(id, 0))
+
+
+func value(id: String, r := -1) -> int:
+	var k := rank(id) if r < 0 else r
+	var v := int(SKILLS[id][4]) * k
+	return v + TURRET_BASE if id == "turret" and k > 0 else v
+
+
+func can_learn(id: String) -> bool:
+	return ap > 0 and rank(id) < int(SKILLS[id][2])
+
+
+func learn(id: String) -> bool:
+	if not can_learn(id):
+		return false
+	ap -= 1
+	skills[id] = rank(id) + 1
+	recalc()
+	save()
+	return true
+
+
+## Everything you have learnt and are wearing, boiled down to multipliers.
+func recalc() -> void:
+	mods = {
+		"health": 100.0 + value("vital") + 12.0 * gear_rank("helmet"),
+		"armour": (1.0 - 0.05 * rank("skin")) * (1.0 - 0.05 * gear_rank("vest")),
+		"speed": 1.0 + 0.04 * rank("fleet") + 0.03 * gear_rank("boots"),
+		"reload": 1.0 + 0.08 * rank("rapid") + 0.04 * gear_rank("gloves"),
+		"steady": 1.0 - 0.06 * gear_rank("gloves"),
+		"head": 2.2 * (1.0 + 0.14 * rank("deadeye")),
+		"crit": 0.05 * rank("crit"),
+		"blast": 1.0 + 0.15 * rank("blast"),
+		"blood": 0.09 * rank("blood"),
+		"chain": 0.14 * rank("chain"),
+		"sprint": 1.0 + 0.3 * rank("lungs"),
+		"heal_wait": 4.2 - 0.5 * rank("lungs"),
+		"leech": float(rank("leech")),
+		"revives": rank("wind"),
+		"relay": 1.0 + 0.22 * rank("relay"),
+		"scrap": (1.0 + 0.14 * rank("scav")) * (1.0 + 0.01 * mini(rescued, 25)),
+		"nades": 2 + rank("nades"),
+		"ammo": 1.0 + 0.18 * rank("ammo") + 0.10 * gear_rank("pack"),
+		"streak": 1.0 - 0.07 * rank("streak"),
+	}
+
+
+func save() -> void:
+	var text := JSON.stringify({"v": 1, "stamp": Time.get_unix_time_from_system(), "xp": xp, "level": level, "ap": ap, "scrap": scrap, "cores": cores, "skills": skills, "gear": gear,
+		"weapons": weapons, "loadout": loadout, "best_wave": best_wave, "kills": kills, "runs": runs, "best_streak": best_streak, "bosses": bosses, "seen_intro": seen_intro, "rescued": rescued})
+	var f := FileAccess.open(PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(text)
+	Settings.keep("progress", text)
+
+
+static func _read(text: String) -> Dictionary:
+	var d: Variant = JSON.parse_string(text) if text != "" else null
+	return d if d is Dictionary else {}
+
+
+func load_saved() -> bool:
+	var d := _read(FileAccess.get_file_as_string(PATH) if FileAccess.file_exists(PATH) else "")
+	var copy := _read(Settings.kept("progress"))
+	if float(copy.get("stamp", 0.0)) > float(d.get("stamp", 0.0)):
+		d = copy
+	if d.is_empty():
+		return false
+	xp = int(d.get("xp", 0))
+	level = maxi(1, int(d.get("level", 1)))
+	ap = int(d.get("ap", 0))
+	scrap = int(d.get("scrap", 0))
+	cores = int(d.get("cores", 0))
+	for k: String in d.get("skills", {}):
+		if SKILLS.has(k):
+			skills[k] = clampi(int(d.skills[k]), 0, int(SKILLS[k][2]))
+	for k: String in d.get("gear", {}):
+		if GEAR.has(k):
+			gear[k] = clampi(int(d.gear[k]), 0, GEAR_MAX)
+	for k: String in d.get("weapons", {}):
+		if Arsenal.LIST.has(k):
+			weapons[k] = {"level": clampi(int(d.weapons[k].get("level", 1)), 1, Arsenal.MAX_LEVEL), "element": str(d.weapons[k].get("element", ""))}
+	var l: Array = d.get("loadout", ["rifle", ""])
+	for i in 2:
+		loadout[i] = str(l[i]) if i < l.size() and weapons.has(str(l[i])) else ""
+	if loadout[0] == "":
+		loadout[0] = "rifle"
+	best_wave = int(d.get("best_wave", 0))
+	kills = int(d.get("kills", 0))
+	runs = int(d.get("runs", 0))
+	best_streak = int(d.get("best_streak", 0))
+	bosses = int(d.get("bosses", 0))
+	rescued = int(d.get("rescued", 0))
+	seen_intro = bool(d.get("seen_intro", false))
+	recalc()
+	return true
+
+
+func wipe() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH)) if not OS.has_feature("web") else FileAccess.open(PATH, FileAccess.WRITE).store_string("")
+	Settings.keep("progress", "")

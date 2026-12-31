@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Iron Yard: Horde</title>
+<meta name="claude:search" content="Iron Yard: Horde is a first-person wave shooter for phones and computers. The player leaves a shielded base for a mission in a ruined city full of zombies and aliens (seven kinds: hold a relay, burn out nests, rescue survivors, power a tower, escort a bomb, hunt marked monsters, survive locked out), then runs home to spend scrap, experience and ability points on weapons, gear and skills. Dark city at night, kill streaks, boss every fifth wave. Similar to zombie survival modes.">
+<meta name="description" content="Take the mission. Run for the Yard. Go again. A first-person wave shooter against hordes of zombies and aliens, in the browser.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Horde">
+<meta name="theme-color" content="#07080d">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+@font-face { font-family: "Chakra Petch"; font-weight: 700; src: url(ChakraPetch-Bold.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url(BarlowCondensed-SemiBold.woff2) format("woff2"); font-display: swap; }
+html, body { margin: 0; height: 100%; background: #07080d; color: #f0f2ff; overflow: hidden; overscroll-behavior: none; color-scheme: dark; }
+body { position: fixed; inset: 0; font: 600 18px/1.35 "Barlow Condensed", system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+canvas { position: absolute; inset: 0; display: block; outline: none; touch-action: none; }
+#edges { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
+/* Everything sits on this. When the screen is upright it is laid on its side, so the game is always wide. */
+#stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; container-type: size; overflow: hidden; --left: env(safe-area-inset-left); }
+.sideways #stage { --left: env(safe-area-inset-top); }
+
+#cover { position: absolute; inset: 0; background: #07080d url(cover.jpg) center / cover no-repeat; transition: opacity .55s; }
+#cover::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5,6,12,.92), rgba(5,6,12,.55) 45%, rgba(5,6,12,.05) 75%); }
+#cover.gone { opacity: 0; pointer-events: none; }
+#card { position: absolute; left: max(6.5cqw, calc(var(--left) + 20px)); top: 50%; transform: translateY(-50%); width: min(460px, 78cqw); }
+#card h1 { margin: 0; font: 700 clamp(38px, 12.6cqh, 92px)/1 "Chakra Petch", system-ui, sans-serif; }
+#card h2 { margin: .12em 0 .5em; font: 700 clamp(26px, 8.4cqh, 62px)/1 "Chakra Petch", system-ui, sans-serif; color: #ffb342; }
+#bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,.14); overflow: hidden; }
+#bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: #ffb342; transition: width .2s linear; }
+#say { margin: 12px 0 0; font-size: clamp(17px, 3.6cqh, 22px); color: #ccd2ee; min-height: 1.4em; }
+#fail { display: none; margin-top: 18px; }
+#fail button { font: 700 20px "Chakra Petch", sans-serif; padding: 14px 26px; border: 0; border-radius: 7px; background: #ffb342; color: #090a11; }
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<div id="stage">
+<canvas id="canvas" tabindex="-1">Your browser does not support the canvas tag.</canvas>
+<div id="cover">
+	<div id="card">
+		<h1>IRON YARD</h1>
+		<h2>HORDE</h2>
+		<div id="bar"><i></i></div>
+		<p id="say">Starting up</p>
+		<div id="fail"><button type="button">TRY AGAIN</button></div>
+	</div>
+</div>
+</div>
+<div id="edges"></div>
+<noscript>Iron Yard: Horde needs JavaScript.</noscript>
+<script src="$GODOT_URL"></script>
+<script>
+// ---- Big files. build_web.py fills this in: each file is stored in pieces small enough for any host,
+// the program itself gzipped (39 MB down to 10), and every piece is named after its contents.
+const PIECES = /*PIECES*/{};
+const CONFIG = $GODOT_CONFIG;
+const $ = (id) => document.getElementById(id);
+const plainFetch = window.fetch.bind(window);
+const total = Object.values(PIECES).reduce((n, p) => n + p.files.reduce((m, f) => m + f.size, 0), 0);
+let got = 0;
+
+function say(text, share) {
+	$('say').textContent = text;
+	if (share !== undefined) $('bar').firstElementChild.style.width = (share * 100).toFixed(1) + '%';
+}
+
+function counted(n) {
+	got += n;
+	if (total) say(`Downloading  ${Math.round(got / 1048576)} of ${Math.round(total / 1048576)} MB`, 0.62 * got / total);
+}
+
+// Pieces are kept in the browser's own store, so the second visit starts without downloading anything.
+let shelf = null;
+async function openShelf() {
+	try {
+		const name = 'horde-' + Object.values(PIECES).map((p) => p.files.map((f) => f.url.slice(-14)).join()).join().replace(/\W/g, '');
+		for (const k of await caches.keys()) if (k.startsWith('horde-') && k !== name) await caches.delete(k);
+		shelf = await caches.open(name);
+	} catch (e) { shelf = null; }
+}
+
+async function piece(f) {
+	let r = null;
+	try { r = shelf && await shelf.match(f.url); } catch (e) { /* private browsing */ }
+	const stored = !!r;
+	for (let tries = 0; !r; tries++) {
+		try {
+			r = await plainFetch(f.url);
+			if (!r.ok) throw new Error(`${f.url}: ${r.status}`);
+		} catch (e) {
+			r = null;
+			if (tries >= 3) throw e;
+			await new Promise((ok) => setTimeout(ok, 700 * (tries + 1)));
+		}
+	}
+	const parts = [];
+	const reader = r.body.getReader();
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		parts.push(value);
+		counted(value.length);
+	}
+	const blob = new Blob(parts);
+	if (blob.size !== f.size) throw new Error(`${f.url} arrived incomplete`);
+	if (shelf && !stored) shelf.put(f.url, new Response(blob)).catch(() => {});
+	return blob;
+}
+
+const waiting = {};
+function begin() {
+	for (const [name, p] of Object.entries(PIECES)) waiting[name] = Promise.all(p.files.map(piece));
+}
+
+// The engine asks for its two big files by name: hand them over put back together.
+window.fetch = async (what, how) => {
+	const name = String(what.url || what).split('?')[0].split('/').pop();
+	if (!waiting[name]) return plainFetch(what, how);
+	const blobs = await waiting[name];
+	delete waiting[name];
+	let body = new Blob(blobs).stream();
+	if (PIECES[name].gzip) body = body.pipeThrough(new DecompressionStream('gzip'));
+	return new Response(body, { headers: { 'Content-Type': PIECES[name].type } });
+};
+
+// ---- The engine asks the graphics driver two questions every frame (is clipping on? which buffer is bound?), and
+// a phone has to stop and wait for each answer. Keep notes and answer from those.
+if (window.WebGL2RenderingContext) {
+	const P = WebGL2RenderingContext.prototype;
+	const { enable, disable, bindFramebuffer, deleteFramebuffer, getParameter } = P;
+	P.enable = function (what) { if (what === 0x0C11) this.clipOn = true; enable.call(this, what); };
+	P.disable = function (what) { if (what === 0x0C11) this.clipOn = false; disable.call(this, what); };
+	P.bindFramebuffer = function (target, buffer) { if (target !== 0x8CA8) this.boundBuffer = buffer; bindFramebuffer.call(this, target, buffer); };
+	P.deleteFramebuffer = function (buffer) { if (buffer && buffer === this.boundBuffer) this.boundBuffer = null; deleteFramebuffer.call(this, buffer); };
+	P.getParameter = function (what) { return what === 0x0C11 ? !!this.clipOn : what === 0x8CA6 ? this.boundBuffer || null : getParameter.call(this, what); };
+}
+
+// ---- All sound leaves through one limiter. Twenty sounds at once add up to more than a phone can play, and without
+// this the loudest ones, the guns, would be cut off flat and crackle.
+if (window.AudioNode) {
+	const plug = AudioNode.prototype.connect;
+	AudioNode.prototype.connect = function (to, ...rest) {
+		if (!(to instanceof AudioDestinationNode)) return plug.call(this, to, ...rest);
+		const c = to.context;
+		if (!c.limiter) {
+			const l = c.limiter = c.createDynamicsCompressor();
+			l.threshold.value = -5; l.knee.value = 4; l.ratio.value = 20; l.attack.value = 0.001; l.release.value = 0.09;
+			const out = c.createGain();
+			out.gain.value = 0.86;                 // the limiter turns everything up a little by itself
+			plug.call(l, out); plug.call(out, to);
+		}
+		return plug.call(this, c.limiter, ...rest);
+	};
+}
+
+// ---- Upright screen (rotation lock, or an app that does not turn): lay the page on its side, so that holding the
+// phone sideways always works. build_web.py teaches the engine's size and touch code about window.sideways.
+function lay() {
+	const w = innerWidth, h = innerHeight;
+	window.sideways = matchMedia('(pointer: coarse)').matches && h > w;
+	document.documentElement.classList.toggle('sideways', window.sideways);
+	$('stage').style.cssText = window.sideways ? `width:${h}px;height:${w}px;transform:translateX(${w}px) rotate(90deg)` : '';
+}
+lay();
+addEventListener('resize', lay);
+
+// ---- What the game calls
+window.horde = {
+	step(share, text) { say(text, 0.62 + 0.38 * share); },
+	ready() { $('cover').classList.add('gone'); setTimeout(() => $('cover').remove(), 700); },
+	canFull() { return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled); },
+	isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); },
+	async full(on) {
+		const d = document, e = d.documentElement;
+		try {
+			if (!on) return void await (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+			await (e.requestFullscreen || e.webkitRequestFullscreen).call(e, { navigationUI: 'hide' });
+			await screen.orientation?.lock?.('landscape');
+		} catch (err) { /* not allowed here */ }
+	},
+	homeScreen() { return /iPhone|iPod/.test(navigator.userAgent) && window.top === window && !navigator.standalone; },
+};
+window.safeEdges = () => {
+	const s = getComputedStyle($('edges'));
+	const [l, t, r, b] = [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map((v) => parseFloat(v) || 0);
+	return window.sideways ? [t, r, b, l, innerHeight].join() : [l, t, r, b, innerWidth].join();
+};
+
+function failed(e) {
+	console.error(e);
+	const m = String((e && e.message) || e || '');
+	say(/memory|allocat/i.test(m) ? 'This device ran out of memory. Close other tabs and try again.' : /fetch|network|load failed|incomplete|: [45]\d\d/i.test(m) ? 'The download was cut off. Check your connection and try again.' : 'Could not start: ' + m.slice(0, 160));
+	$('fail').style.display = 'block';
+	$('fail').firstElementChild.onclick = () => location.reload();
+}
+
+for (const k of ['gesturestart', 'dblclick', 'contextmenu']) addEventListener(k, (e) => e.preventDefault(), { passive: false });
+
+(async () => {
+	const missing = Engine.getMissingFeatures({ threads: false });
+	if (Object.values(PIECES).some((p) => p.gzip) && !window.DecompressionStream) missing.push('a newer browser (this one cannot unpack the game)');
+	if (missing.length) return failed(new Error('this browser is missing ' + missing.join(', ')));
+	if (total) { await openShelf(); begin(); }
+	const engine = new Engine(CONFIG);
+	await engine.startGame({ onProgress(now, all) { if (!total && all) say('Downloading', 0.62 * now / all); } });
+	if (total) say('Raising the city', 0.63);
+})().catch(failed);
+</script>
+</body>
+</html>
