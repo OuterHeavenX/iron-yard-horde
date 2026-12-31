@@ -207,7 +207,7 @@ func plan(wave: int) -> void:
 	_place()
 
 
-## For tests: this one, now.
+## This one, now: a run you take up again, or a test.
 func force(which: String, with := "") -> void:
 	id = which
 	twist = with

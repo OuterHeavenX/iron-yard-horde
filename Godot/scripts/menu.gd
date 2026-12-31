@@ -102,8 +102,10 @@ func show_title() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 12
 	v.add_child(gap)
-	var most := int(pr.best_wave / 5.0) * 5 + 1
-	_from = most
+	# Go on where you were, or pick another wave to start from
+	var starts := pr.starts()
+	var kept := int(pr.kept_run.get("wave", 0))
+	_from = kept if kept > 0 else starts[-1]
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	v.add_child(row)
@@ -111,25 +113,26 @@ func show_title() -> void:
 		_shut()
 		if not game.touch:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		game.start_run(_from), UI.AMBER, true, 330, 88, 38)
+		if _from == kept:
+			game.continue_run()
+		else:
+			game.start_run(_from), UI.AMBER, true, 380 if kept > 0 else 330, 88, 31 if kept > 0 else 38)
 	row.add_child(play)
-	if most > 1:
-		play.text = "WAVE %d" % _from
-		var minus := _btn("-5", func(): pass, UI.CYAN, false, 74, 88, 26)
-		var plus := _btn("+5", func(): pass, UI.CYAN, false, 74, 88, 26)
-		var sync := func():
-			play.text = "WAVE %d" % _from
-			minus.disabled = _from <= 1
-			plus.disabled = _from >= most
-		minus.pressed.connect(func():
-			_from = maxi(1, _from - 5)
-			sync.call())
-		plus.pressed.connect(func():
-			_from = mini(most, _from + 5)
-			sync.call())
-		row.add_child(minus)
-		row.add_child(plus)
-		sync.call()
+	if kept > 0:
+		var less := _btn("-", func(): pass, UI.CYAN, false, 74, 88, 34)
+		var more := _btn("+", func(): pass, UI.CYAN, false, 74, 88, 34)
+		var step := func(d: int):
+			var i := clampi(starts.find(_from) + d, 0, starts.size() - 1)
+			_from = starts[i]
+			play.text = ("CONTINUE   WAVE %d" if _from == kept else "START AT WAVE %d") % _from
+			less.disabled = i == 0
+			more.disabled = i == starts.size() - 1
+		less.pressed.connect(func(): step.call(-1))
+		more.pressed.connect(func(): step.call(1))
+		if starts.size() > 1:
+			row.add_child(less)
+			row.add_child(more)
+		step.call(0)
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 10)
 	v.add_child(row2)
@@ -196,8 +199,7 @@ func show_results() -> void:
 		h.add_child(UI.label(s[1], 27, UI.TEXT, UI.head))
 		g.add_child(h)
 	v.add_child(UI.label("Everything you earned is yours to keep", 23, UI.GREEN, UI.body, HORIZONTAL_ALIGNMENT_CENTER))
-	var from := int((game.wave - 1) / 5.0) * 5 + 1
-	from = mini(from, int(pr.best_wave / 5.0) * 5 + 1)
+	var from: int = game.wave
 	v.add_child(_btn("BACK TO THE YARD   WAVE %d" % from, func():
 		_shut()
 		if not game.touch:
@@ -214,7 +216,7 @@ func show_help(back: String) -> void:
 	_open("help", 0.78)
 	_home = back
 	var v := _column("HOW IT WORKS", 860)
-	for s: Array in [["1", "Every wave is a different mission. The sign over the gate says which, and the marker shows where."], ["2", "Side jobs pay extra. Green pods hold ammo and health, glowing icons are power-ups. Red barrels and cars blow up."], ["3", "When the job is done, run. Everything left comes after you. Behind the shield you are safe."],
+	for s: Array in [["1", "Every wave is a different mission. The sign over the gate says which, and the marker shows where."], ["2", "Side jobs pay extra. Green pods hold ammo and health, glowing icons are power-ups. Red barrels and cars blow up."], ["3", "When the job is done, run. Everything left comes after you. Behind the shield you are safe, and the game saves itself."],
 			["4", "Spend scrap on weapons and gear, ability points on skills, alien cores on special rounds."], ["5", "Kills in a row earn Deep Freeze, airstrikes, a helicopter and more. Dying ends the streak."]]:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 16)

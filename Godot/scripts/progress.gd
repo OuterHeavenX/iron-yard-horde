@@ -1,6 +1,7 @@
 class_name Progress
 extends RefCounted
-## What survives death: level, skill points, gear, weapons and money. Saved after every wave and purchase.
+## What survives death: level, skill points, gear, weapons and money. Saved with every purchase and every time
+## you are back in the Yard, together with the run you are on.
 
 const PATH := "user://horde_save.json"
 
@@ -53,6 +54,7 @@ var best_streak := 0
 var bosses := 0
 var seen_intro := false
 var rescued := 0                   # people living in the Yard because of you
+var kept_run := {}                 # the run as it was when you were last back in the Yard: wave, streak and so on (main.gd, keep_run)
 var mods := {}
 
 
@@ -130,7 +132,7 @@ func recalc() -> void:
 
 func save() -> void:
 	var text := JSON.stringify({"v": 1, "stamp": Time.get_unix_time_from_system(), "xp": xp, "level": level, "ap": ap, "scrap": scrap, "cores": cores, "skills": skills, "gear": gear,
-		"weapons": weapons, "loadout": loadout, "best_wave": best_wave, "kills": kills, "runs": runs, "best_streak": best_streak, "bosses": bosses, "seen_intro": seen_intro, "rescued": rescued})
+		"weapons": weapons, "loadout": loadout, "best_wave": best_wave, "kills": kills, "runs": runs, "best_streak": best_streak, "bosses": bosses, "seen_intro": seen_intro, "rescued": rescued, "run": kept_run})
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(text)
@@ -175,8 +177,25 @@ func load_saved() -> bool:
 	bosses = int(d.get("bosses", 0))
 	rescued = int(d.get("rescued", 0))
 	seen_intro = bool(d.get("seen_intro", false))
+	# Saves made before runs were kept go on with the wave after the best one
+	var r: Variant = d.get("run", {"wave": best_wave + 1} if best_wave > 0 else {})
+	kept_run = r if r is Dictionary else {}
+	if not kept_run.is_empty():
+		kept_run.wave = clampi(int(kept_run.get("wave", 1)), 1, best_wave + 1)
 	recalc()
 	return true
+
+
+## The waves you can start from: the first of every night you have seen, the one you are on, the furthest you got to.
+func starts() -> Array[int]:
+	var a: Array[int] = []
+	for w in range(1, best_wave + 2, 5):
+		a.append(w)
+	for w: int in [int(kept_run.get("wave", 1)), best_wave + 1]:
+		if w not in a:
+			a.append(w)
+	a.sort()
+	return a
 
 
 func wipe() -> void:

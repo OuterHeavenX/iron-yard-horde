@@ -26,6 +26,8 @@ var ui := CanvasLayer.new()
 var phase: int = Phase.TITLE
 var wave := 1
 var start_wave := 1
+var _run_kept := false             # this run has been saved
+var _was_in := true                # in the Yard a moment ago
 var run := {}
 var t_phase := 0.0
 
@@ -554,6 +556,7 @@ func _process(real: float) -> void:
 	else:
 		player.tick(dt)
 		_keys()
+		_watch_gate()
 	horde.update(dt)
 	streaks.tick(dt)
 	ordnance.tick(dt)
@@ -683,7 +686,8 @@ func _new_run_stats() -> void:
 	run = {"kills": 0, "heads": 0, "xp": 0, "scrap": 0, "cores": 0, "levels": 0, "from_level": progress.level, "bosses": 0, "jobs": 0, "rescued": 0, "hurts": {}, "by": ""}
 
 
-func start_run(from: int) -> void:
+## kept: a run to take up again, as keep_run() left it
+func start_run(from: int, kept := {}) -> void:
 	if _needs_tuning():
 		await retune()
 	start_wave = from
@@ -695,10 +699,15 @@ func start_run(from: int) -> void:
 	streaks.reset()
 	missions.clear()
 	_new_run_stats()
-	progress.runs += 1
 	turret_wait = 0.0
 	player.refresh()
 	player.revives = int(progress.mods.revives)
+	_run_kept = not kept.is_empty()
+	_was_in = true
+	if _run_kept:
+		_take_up(kept)
+	else:
+		progress.runs += 1
 	hud.show()
 	hud.clear()
 	if touch:
@@ -706,7 +715,7 @@ func start_run(from: int) -> void:
 		touch.reset()
 	sfx.start_ambience()
 	_relay_order.clear()
-	enter_yard(true)
+	enter_yard(true, kept)
 	# Start on the open ground in front of the gate you will leave by
 	var out := _gate_towards(missions.first()).normalized()
 	player.reset(out * 9.5 + Vector3(0, 0.1, 0), atan2(-out.x, -out.z))
@@ -717,7 +726,49 @@ func start_run(from: int) -> void:
 			horde.spawn("walker", p, {"instant": true})
 
 
-func enter_yard(first := false) -> void:
+## Saves the run together with everything else. This happens every time you are back in the Yard.
+func keep_run(say := true) -> void:
+	var stats := {}
+	for k: String in run:
+		if run[k] is int:
+			stats[k] = run[k]
+	progress.kept_run = {"wave": wave, "count": streaks.count, "best": streaks.best, "ready": streaks.ready_list.duplicate(), "revives": player.revives, "stats": stats, "was": missions.id}
+	if not settling:            # the mission that waits outside, or the one you walked away from
+		progress.kept_run.merge({"mission": missions.id, "twist": missions.twist})
+	progress.save()
+	_run_kept = true
+	if say:
+		hud.saved()
+
+
+func continue_run() -> void:
+	start_run(int(progress.kept_run.get("wave", 1)), progress.kept_run)
+
+
+func _take_up(kept: Dictionary) -> void:
+	var stats: Dictionary = kept.stats if kept.get("stats") is Dictionary else {}
+	for k: String in run:
+		if run[k] is int:
+			run[k] = int(stats.get(k, run[k]))
+	streaks.count = int(kept.get("count", 0))
+	streaks.best = int(kept.get("best", 0))
+	for id: Variant in (kept.ready if kept.get("ready") is Array else []):
+		if Streaks.REWARDS.has(str(id)):
+			streaks.ready_list.append(str(id))
+	player.revives = mini(player.revives, int(kept.get("revives", player.revives)))
+	if Missions.LIST.has(str(kept.get("was", ""))):
+		missions.id = str(kept.was)
+
+
+## You can also run back into the Yard in the middle of a wave
+func _watch_gate() -> void:
+	var back := player.in_yard and not _was_in
+	_was_in = player.in_yard
+	if back and player.alive and phase in [Phase.DEPLOY, Phase.DEFEND, Phase.MISSION]:
+		keep_run()
+
+
+func enter_yard(first := false, kept := {}) -> void:
 	settling = false
 	_enter(Phase.YARD)
 	relay_up = false
@@ -730,8 +781,13 @@ func enter_yard(first := false) -> void:
 	missions.clear()
 	_pick_relay()
 	missions.plan(wave)
+	if wave % 5 != 0 and Missions.LIST.has(str(kept.get("mission", ""))):
+		var with := str(kept.get("twist", ""))
+		missions.force(str(kept.mission), with if Missions.TWISTS.has(with) else "")
 	missions.home()
 	_tell_console()
+	if not first:
+		keep_run(false)
 	if first and not progress.seen_intro:
 		hud.hint("Nothing gets past the shield. Gear up here, then tap START WAVE" if touch else "Nothing gets past the shield. Gear up with 1 2 3, then press ENTER to start the wave", 12.0)
 	elif first:
@@ -1172,8 +1228,8 @@ func _wave_done() -> void:
 	wave += 1
 	if wave % 5 == 1:
 		hud.banner("NIGHT %d" % (int((wave - 1) / 5.0) + 1), "%s. You can start from wave %d from now on" % [str(Weather.NIGHTS[Weather.night_of(wave)].name).capitalize(), wave], UI.CYAN, 3.4)
-	progress.save()
 	settling = true
+	keep_run()
 	later(1.2, func():
 		if _needs_tuning():
 			await retune()
@@ -1529,6 +1585,8 @@ func player_down(by: String) -> void:
 	missions.active = false
 	jobs.stop()
 	player.carry(false)
+	if _run_kept:
+		progress.kept_run = {"wave": wave, "was": missions.id}      # back to the Yard before this wave, without the streak
 	progress.save()
 	if touch:
 		touch.reset()

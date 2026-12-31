@@ -19,6 +19,7 @@ var _banner := {}
 var _queue: Array[Dictionary] = []
 var _hint := ""
 var _hint_left := 0.0
+var _saved := 0.0
 var _zones: Array[Dictionary] = []
 var white := 0.0
 var shield := 0.0
@@ -57,6 +58,7 @@ func _process(dt: float) -> void:
 	white = maxf(0.0, white - dt * 0.55)
 	shield = maxf(0.0, shield - dt * 0.8)
 	_hint_left = maxf(0.0, _hint_left - dt)
+	_saved = maxf(0.0, _saved - dt)
 	_hp_shown = lerpf(_hp_shown, p.health / p.max_health, minf(1.0, dt * 9.0))
 	_relay_shown = lerpf(_relay_shown, game.relay_hp / game.relay_max, minf(1.0, dt * 6.0))
 	for list: Array in [_numbers, _hurts, _points]:
@@ -150,7 +152,15 @@ func hint(text: String, seconds := 6.0) -> void:
 		_hint_left = seconds
 
 
+const SAVED := 3.4
+
+## The game has saved itself: say so for a moment, under the wave
+func saved() -> void:
+	_saved = SAVED
+
+
 func clear() -> void:
+	_saved = 0.0
 	_banner = {}
 	_queue.clear()
 	_points.clear()
@@ -308,6 +318,7 @@ func _draw_slow() -> void:
 	_zones.clear()
 	var p: Player = game.player
 	_objective(c)
+	_saved_note(c)
 	_radar(c, p)
 	_purse(c)
 	_job(c)
@@ -412,6 +423,17 @@ func _objective(c: Control) -> void:
 		UI.write(c, Vector2(x, y + 38), "%s.  %s" % [str(af[0]).capitalize(), af[2]], 17, Color(1, 1, 1, 0.75), UI.bold, HORIZONTAL_ALIGNMENT_CENTER)
 	_low = y + Settings.edges.y + (48.0 if boss or rival else 0.0)
 	UI.shift(c)
+
+
+func _saved_note(c: Control) -> void:
+	if _saved <= 0.0:
+		return
+	var col := Color(UI.GREEN, minf(1.0, _saved * 1.5) * smoothstep(0.0, 0.25, SAVED - _saved))
+	var at := Vector2(size.x * 0.5 + 13.0, _low + 27.0)
+	UI.write(c, at, "GAME SAVED", 22, col, UI.head, HORIZONTAL_ALIGNMENT_CENTER)
+	var tick := at + Vector2(-UI.width("GAME SAVED", 22, UI.head) * 0.5 - 18.0, -8.0)
+	for w: float in [7.0, 3.5]:
+		c.draw_polyline([tick + Vector2(-8, 0), tick + Vector2(-2, 6), tick + Vector2(9, -7)], Color(0, 0, 0, col.a * 0.6) if w > 5.0 else col, w, true)
 
 
 var _low := 0.0                    # how far down the bars at the top reach

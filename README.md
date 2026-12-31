@@ -51,7 +51,7 @@ Always use the script rather than Godot's own export button: it shrinks the engi
 | Start the wave | Tap | Enter | Y |
 | Pause | Left of the radar | Esc | Start |
 
-Progress is saved in the browser it was played in. To start over, open Settings from the title screen and choose Erase.
+The game saves itself every time you are back in the Yard, in the middle of a wave or at the end of one: the wave, your streak with its unused rewards, and everything you own. CONTINUE on the title screen takes you back there. Dying costs the streak, not the wave. Saves live in the browser the game was played in. To start over, open Settings from the title screen and choose Erase.
 
 ## Where to change things
 
@@ -68,6 +68,7 @@ Everything below is in `Godot/scripts/`.
 | Kill streak rewards and the kills they need | `REWARDS` in `streaks.gd` |
 | Weapons, damage, prices | `arsenal.gd` |
 | Gear, skills, XP per level, prices | `progress.gd` |
+| What is saved, and when | `keep_run()` in `main.gd`, `save()` in `progress.gd` |
 | The five nights (light, fog, rain) | `NIGHTS` in `weather.gd` |
 | Touch button places and sizes | `touch.gd` |
 
