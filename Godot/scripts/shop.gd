@@ -70,11 +70,11 @@ func open(t: String) -> void:
 func close() -> void:
 	if not visible:
 		return
+	UI.let_go(self)
 	hide()
 	if _view:                          # its textures are big: do not keep them while you fight
 		_view.queue_free()
 		_view = null
-	Input.emulate_mouse_from_touch = false
 	game.progress.save()
 	game.shop_closed()
 
@@ -86,6 +86,7 @@ func _input(e: InputEvent) -> void:
 
 
 func _clear(n: Node) -> void:
+	UI.let_go(n)
 	for c in n.get_children():
 		n.remove_child(c)
 		c.queue_free()

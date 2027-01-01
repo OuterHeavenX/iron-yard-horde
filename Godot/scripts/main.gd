@@ -472,7 +472,7 @@ func _input(e: InputEvent) -> void:
 		if Settings.pad:
 			Settings.pad = false
 			UI.pad_changed()
-		if phase not in [Phase.TITLE, Phase.DEAD]:
+		if phase not in [Phase.TITLE, Phase.DEAD] and not watching:
 			touch.show()
 	elif (e is InputEventJoypadButton and e.pressed) or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.55):
 		if not Settings.pad:
@@ -800,7 +800,7 @@ func start_run(from: int, kept := {}) -> void:
 	hud.show()
 	hud.clear()
 	if touch:
-		touch.show()
+		touch.visible = not Settings.pad
 		touch.reset()
 	sfx.start_ambience()
 	_relay_order.clear()

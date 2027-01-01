@@ -187,6 +187,8 @@ window.horde = {
 	},
 	homeScreen() { return /iPhone|iPod/.test(navigator.userAgent) && window.top === window && !navigator.standalone; },
 };
+// Which fingers are on the glass right now: should the game ever miss one being lifted, it can tell.
+for (const k of ['touchstart', 'touchend', 'touchcancel']) addEventListener(k, (e) => { horde.fingers = Array.from(e.touches, (t) => t.identifier | 0); }, { capture: true, passive: true });
 window.safeEdges = () => {
 	const s = getComputedStyle($('edges'));
 	const [l, t, r, b] = [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map((v) => parseFloat(v) || 0);

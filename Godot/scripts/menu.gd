@@ -28,6 +28,7 @@ func setup(g: Node) -> void:
 
 func _open(mode: String, dark: float) -> void:
 	_mode = mode
+	UI.let_go(_page)
 	for c in _page.get_children():
 		_page.remove_child(c)
 		c.queue_free()
@@ -38,9 +39,9 @@ func _open(mode: String, dark: float) -> void:
 
 
 func _shut() -> void:
+	UI.let_go(self)
 	hide()
 	_mode = ""
-	Input.emulate_mouse_from_touch = false
 
 
 func _btn(text: String, what: Callable, accent := UI.AMBER, strong := false, w := 330, h := 76, size := 30) -> Button:

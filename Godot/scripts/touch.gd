@@ -33,8 +33,7 @@ var _look := Vector2.ZERO
 var _taps := {}
 var _move_index := -1
 var _move_origin := Vector2.ZERO
-var _look_index := -1
-var _look_last := Vector2.ZERO
+var _looks := {}                     # every finger that turns the view -> where it was last
 var _fire := {}
 var _held := {}
 var _sig := -1
@@ -44,9 +43,16 @@ var skin := {}                       # other pictures on the same buttons, while
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	process_mode = Node.PROCESS_MODE_ALWAYS        # a finger can be lifted while the game is paused
+	visibility_changed.connect(func():
+		if not is_visible_in_tree():
+			reset())
 
 
 func _process(_dt: float) -> void:
+	# The pages listen to a mouse, and the first finger plays one for them. When they close, that finger may still be down:
+	# it has to let go of its mouse button first, or no page would ever hear it again.
+	Input.emulate_mouse_from_touch = game.shop.visible or game.menu.visible or (Input.emulate_mouse_from_touch and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
 	# Redraw only when something the buttons show has changed
 	var p: Player = game.player
 	var s := hash([_held.values(), move_vector, _move_index, p.ads_toggled, p.crouching, p.grenades, p.in_yard, game.turret_wait_steps(), size, Settings.edges])
@@ -85,41 +91,33 @@ func _button_at(p: Vector2) -> Array:
 
 
 func _input(e: InputEvent) -> void:
-	if not is_visible_in_tree():
+	# A lifted finger always counts, whatever is on the screen just then. Phones give every new touch a number that never
+	# comes back, so one that is missed would go on holding the stick or the view for good.
+	if e is InputEventScreenTouch and not e.pressed:
+		_lift(e.index)
+		return
+	if not is_visible_in_tree() or get_tree().paused or game.shop.visible:
 		return
 	if e is InputEventScreenTouch:
 		var p: Vector2 = e.position
 		var i: int = e.index
-		if e.pressed:
-			if game.hud.tap(p):
-				return
-			var b := _button_at(p)
-			if not b.is_empty():
-				var id: String = b[0]
-				_held[i] = id
-				if id in FIRE_IDS:
-					_fire[i] = {"start": p, "last": p, "aiming": false}
-				elif id == "pause":
-					game.pause()
-					get_viewport().set_input_as_handled()
-				else:
-					_taps[id] = true
-			elif p.x < size.x * 0.45 and _move_index == -1:
-				_move_index = i
-				_move_origin = p
-				move_vector = Vector2.ZERO
-			elif _look_index == -1:
-				_look_index = i
-				_look_last = p
+		_recount(i)
+		if game.hud.tap(p):
+			_held[i] = "hud"         # this finger has done its work, wherever it slides now
+			return
+		var b := _button_at(p)
+		if not b.is_empty():
+			var id: String = b[0]
+			_held[i] = id
+			if id in FIRE_IDS:
+				_fire[i] = {"start": p, "last": p, "aiming": false}
+			elif id == "pause":
+				game.pause()
+				get_viewport().set_input_as_handled()
+			else:
+				_taps[id] = true
 		else:
-			_fire.erase(i)
-			_held.erase(i)
-			if i == _move_index:
-				_move_index = -1
-				move_vector = Vector2.ZERO
-				sprint = false
-			if i == _look_index:
-				_look_index = -1
+			_hold(i, p)
 		fire_held = not _fire.is_empty()
 	elif e is InputEventScreenDrag:
 		var p: Vector2 = e.position
@@ -127,9 +125,9 @@ func _input(e: InputEvent) -> void:
 		if i == _move_index:
 			move_vector = ((p - _move_origin) / (STICK_RADIUS * _scale())).limit_length(1.0)
 			sprint = move_vector.length() > 0.92 and move_vector.y < -0.5
-		elif i == _look_index:
-			_look += p - _look_last
-			_look_last = p
+		elif _looks.has(i):
+			_look += p - (_looks[i] as Vector2)
+			_looks[i] = p
 		elif _fire.has(i):
 			var f: Dictionary = _fire[i]
 			if not f.aiming and p.distance_to(f.start) > FIRE_DEADZONE * _scale():
@@ -138,15 +136,51 @@ func _input(e: InputEvent) -> void:
 			if f.aiming:
 				_look += p - f.last
 				f.last = p
+		elif not _held.has(i):
+			_hold(i, p)              # it was resting on the glass while a menu was open
+
+
+## A finger on the open glass: on the left it is the stick, anywhere else it turns the view
+func _hold(i: int, p: Vector2) -> void:
+	if p.x < size.x * 0.45 and _move_index == -1:
+		_move_index = i
+		_move_origin = p
+		move_vector = Vector2.ZERO
+	else:
+		_looks[i] = p
+
+
+func _lift(i: int) -> void:
+	_fire.erase(i)
+	_held.erase(i)
+	_looks.erase(i)
+	if i == _move_index:
+		_move_index = -1
+		move_vector = Vector2.ZERO
+		sprint = false
+	fire_held = not _fire.is_empty()
+
+
+## A new finger is down: let go of any other that the browser no longer counts, should we ever have missed it leaving
+func _recount(new: int) -> void:
+	_lift(new)                       # some browsers use the same numbers again
+	var ids: Variant = Settings.js("window.horde && horde.fingers ? horde.fingers.join() : ''")
+	if ids == null:
+		return
+	var down := str(ids).split(",", false)
+	if str(new) in down:
+		for i: int in _looks.keys() + _held.keys() + _fire.keys() + [_move_index]:
+			if str(i) not in down:
+				_lift(i)
 
 
 ## Forget every finger (when a menu opens over the controls).
 func reset() -> void:
 	_fire.clear()
 	_held.clear()
+	_looks.clear()
 	_taps.clear()
 	_move_index = -1
-	_look_index = -1
 	_look = Vector2.ZERO
 	move_vector = Vector2.ZERO
 	fire_held = false

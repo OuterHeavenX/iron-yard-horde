@@ -275,7 +275,7 @@ func _build(dt: float) -> void:
 	game.watching = false
 	game.hud.show()
 	if game.touch:
-		game.touch.show()
+		game.touch.visible = not Settings.pad
 	refresh()
 	game.built(id)
 

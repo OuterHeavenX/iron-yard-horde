@@ -72,6 +72,14 @@ static func focus_at(root: Node, i: int) -> void:
 		all[clampi(i, 0, all.size() - 1)].grab_focus()
 
 
+## A finger may still rest on a button of a page that is going away, and the engine would take that for a press.
+static func let_go(page: Node) -> void:
+	for b: BaseButton in page.find_children("*", "BaseButton", true, false):
+		if not b.disabled:
+			b.disabled = true
+			b.set_deferred("disabled", false)
+
+
 ## A controller was picked up or put down: make every button on screen reachable, or not.
 static func pad_changed() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
