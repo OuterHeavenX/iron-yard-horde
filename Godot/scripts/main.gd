@@ -1289,7 +1289,7 @@ func heavy(why: String) -> void:
 
 func _fall_back(won: bool) -> void:
 	missions.over(missions.id == "rescue" and won)
-	relay_up = missions.id == "rescue" and won
+	relay_up = missions.id == "rescue" and won and missions.following() > 0
 	_enter(Phase.FALLBACK)
 	plan.won = won
 	to_spawn = plan.surge if won else int(plan.surge * 1.3)
@@ -1300,8 +1300,19 @@ func _fall_back(won: bool) -> void:
 	relay_beam.hide()
 	player.stamina = 1.0
 	sfx.play("siren", 0.0, 0.0)
-	hud.banner("FALL BACK!" if won else {"payload": "BOMB LOST", "cells": "TOWER LOST", "rescue": "NOBODY LEFT"}.get(missions.id, "RELAY LOST"), ("They are all coming. Run for the Yard" if missions.id != "rescue" else "Bring them home, and do not lose anybody") if won else "Half pay. Run for the Yard", UI.RED, 3.0, true)
+	hud.banner("FALL BACK!" if won else {"payload": "BOMB LOST", "cells": "TOWER LOST", "rescue": "NOBODY LEFT"}.get(missions.id, "RELAY LOST"), ("They are all coming. Run for the Yard" if missions.following() == 0 else "That is everybody. Bring them home!") if won else "Half pay. Run for the Yard", UI.RED, 3.0, true)
 	world.flash(0.7)
+
+
+## Everybody you could save is inside already. If you are as well, that was it.
+func all_home() -> void:
+	if not player.in_yard:
+		_fall_back(true)
+		return
+	missions.over(true)
+	relay_up = false
+	plan.won = true
+	_wave_done()
 
 
 func _fallback_tick(dt: float) -> void:
@@ -1347,12 +1358,8 @@ func _wave_done() -> void:
 	if missions.twist != "":
 		pay *= 1.3
 	# Everybody who kept up with you lives here from now on
-	var saved := missions.brought_home() if missions.id == "rescue" else 0
-	if saved > 0:
-		progress.rescued += saved
-		run.rescued = int(run.get("rescued", 0)) + saved
-		progress.recalc()
-		pay += 0.18 * saved
+	var saved := missions.come_in() if missions.id == "rescue" else 0
+	pay += 0.18 * saved
 	var bonus := int((110 + 45 * wave) * float(progress.mods.scrap) * pay)
 	var xp := int((90 + 32 * wave) * pay)
 	var cores := (1 + int(wave / 5.0)) if won and wave >= 3 else 0
@@ -1365,6 +1372,11 @@ func _wave_done() -> void:
 	if saved > 0:
 		sfx.play("win", -3.0, 0.0)
 		later(1.5, missions.cheer)
+		if not progress.seen.has("people"):
+			progress.seen["people"] = 1
+			later(6.0, func():
+				if phase == Phase.YARD:
+					hud.hint("They live in your base now. Every one of them finds you more scrap", 7.0))
 	hud.banner(("WAVE %d CLEARED" % wave if saved == 0 else ("%d PEOPLE SAVED" % saved if saved > 1 else "ONE PERSON SAVED")) if won else "BACK ALIVE", "+%s scrap   +%s XP%s%s" % [UI.n(bonus), UI.n(xp), "   +%d cores" % cores if cores else "", "   %d burnt by the shield" % burnt if burnt > 3 else ""], UI.GREEN, 3.6, true)
 	if won and not medals.scratched and not siege:
 		later(1.0, func(): medals.award("clean"))

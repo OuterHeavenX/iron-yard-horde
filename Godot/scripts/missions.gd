@@ -37,13 +37,16 @@ const NAMES := ["THE BUTCHER", "OLD SMOKEY", "BIG MAMA", "THE POSTMAN", "MR. TEE
 class Friend:
 	var foe: Horde.Foe             # its body: drawn and animated with the crowd
 	var hp := 100.0
-	var state := "wait"            # wait, follow, down, dead, safe
+	var state := "wait"            # wait, follow, ride, down, safe, dead
 	var group := 0
 	var trail := 0                 # how far along your footsteps it is
+	var look := 0.0                # until it looks for a shorter way to you again
+	var behind := 0.0              # for how long it has been far behind you
 	var bleed := 0.0
 	var help := 0.0
 	var side := 0.0
 	var since := 9.0
+	var way := []                  # once it is home: where it is running to, the last one is its place
 	var pose := "cower"
 
 class Pod:
@@ -118,6 +121,7 @@ var _ring_mm: MultiMesh
 var _bars: Array[StaticBody3D] = []    # the shut gates
 var _shut := false
 var _people: Array[Horde.Foe] = []     # everybody you have brought home, in the Yard
+var _new := {}                         # those of them who have only just come in -> where they are running to
 var _astar := AStarGrid2D.new()
 
 
@@ -238,7 +242,7 @@ func _place() -> void:
 			sites = _spread(mid, need, 34.0, 105.0, 2.1)
 		"rescue":
 			need = 0
-			sites = _spread(_far_anchor(80.0, 150.0), 3 if w < 10 else 4, 62.0, 190.0, 1.4)
+			sites = _spread(_far_anchor(62.0, 105.0 if w < 8 else 130.0), 3, 50.0, 130.0, 1.4, 150.0 if w < 8 else 180.0)
 		"cells":
 			var i: int = game.relay_index
 			sites = [_clear_spot(_relay(i), 6.0, 16.0, 1.9)]
@@ -294,9 +298,9 @@ func _far_anchor(near: float, far: float) -> Vector3:
 
 
 ## A few clear places around `mid`, not too close to each other, nearest to the Yard first.
-func _spread(mid: Vector3, n: int, apart: float, far: float, r: float) -> Array[Vector3]:
+func _spread(mid: Vector3, n: int, apart: float, far: float, r: float, rim := 1e9) -> Array[Vector3]:
 	var out: Array[Vector3] = [_clear_spot(mid, 0.0, 22.0, r)]
-	var can := world.anchors.filter(func(a): return a.distance_to(mid) < far and a.length() > 52.0)
+	var can := world.anchors.filter(func(a): return a.distance_to(mid) < far and a.length() > 52.0 and a.length() < rim)
 	can.shuffle()
 	for relax in 4:
 		for a: Vector3 in can:
@@ -423,6 +427,10 @@ func _along(d: float) -> Vector3:
 
 func begin() -> void:
 	active = true
+	for p: Horde.Foe in _new:
+		p.play(p.kind.clips.rest)
+		p.speed_mul = 1.0
+	_new.clear()
 	done = 0
 	clock = 0.0
 	note = ""
@@ -449,11 +457,13 @@ func begin() -> void:
 			_free.resize(sites.size())
 			_free.fill(0.0)
 			_siege = 0
+			var each := 2 if game.wave < 8 else 3
 			for i in sites.size():
-				for k in 2:
-					var a := PI * k + i
-					_add_friend(sites[i] + Vector3(cos(a), 0, sin(a)) * 0.9, i)
+				for k in each:
+					var a := TAU * k / each + i
+					_add_friend(sites[i] + Vector3(cos(a), 0, sin(a)) * (0.9 if each == 2 else 1.15), i)
 			need = friends.size()
+			_came = 0
 			_crate(sites[0])
 		"cells":
 			tower.show()
@@ -529,7 +539,11 @@ func over(keep := false) -> void:
 
 func _clear_up() -> void:
 	for f in friends:
-		game.horde.friends.erase(f.foe)
+		if f.state == "safe" and game.player.alive:
+			_new[f.foe] = f.way          # from now on they live here
+			_people.append(f.foe)
+		else:
+			game.horde.friends.erase(f.foe)
 	friends.clear()
 	found = 0
 	for c: Dictionary in cells:
@@ -570,8 +584,13 @@ func _apply_twist(on: bool) -> void:
 
 
 func tick(dt: float) -> void:
-	for f in friends:
-		_live(f, dt)
+	if not friends.is_empty():
+		_remember_steps()            # also on the run home: they come along your footsteps
+		for f in friends:
+			_live(f, dt)
+		_greet(dt)
+		if game.phase == game.Phase.FALLBACK:
+			game.relay_up = _count(["follow"]) > 0
 	_breathe(dt)
 	_fly_pods(dt)
 	_fall_rocks(dt)
@@ -582,7 +601,6 @@ func tick(dt: float) -> void:
 		return
 	clock += dt
 	game.jobs.tick(dt)
-	_remember_steps()
 	if twist == "meteors":
 		_meteor_wait -= dt
 		if _meteor_wait <= 0.0:
@@ -704,6 +722,11 @@ func nest_down(_t: Things.Thing) -> void:
 
 # ---------------------------------------------------------------- survivors
 
+const BLEED := 24.0                # how long somebody who has fallen holds out
+const LIFT := 1.0                  # how long you have to stand next to them
+const LIFT_R := 3.2
+const HOME := 24.5                 # inside these walls they are safe
+
 func _add_friend(at: Vector3, group: int) -> void:
 	found += 1
 	var f := Friend.new()
@@ -711,9 +734,13 @@ func _add_friend(at: Vector3, group: int) -> void:
 	f.foe = game.horde.person(p, randf() * TAU, "cower" if randf() < 0.55 else "wave")
 	f.pose = "cower"
 	f.group = group
-	f.hp = 90.0 + 14.0 * game.wave
+	f.hp = _tough()
 	f.side = randf_range(-1.0, 1.0)
 	friends.append(f)
+
+
+func _tough() -> float:
+	return 130.0 + 11.0 * game.wave
 
 
 func _remember_steps() -> void:
@@ -722,19 +749,27 @@ func _remember_steps() -> void:
 		_steps.append(p)
 
 
+func _count(states: Array) -> int:
+	return friends.reduce(func(n, f): return n + (1 if f.state in states else 0), 0)
+
+
 func following() -> int:
-	return friends.reduce(func(n, f): return n + (1 if f.state in ["follow", "down", "ride"] else 0), 0)
+	return _count(["follow", "down", "ride"])
 
 
 var _free: Array[float] = []       # how far you are with getting each group out, 0..1
 var _siege := 0                    # bits: the groups whose attackers have come
+var _came := 0                     # how many have just come through the gate
+var _came_wait := 0.0
 
 func _rescue(dt: float) -> void:
 	var here: Vector3 = game.player.global_position
+	var near := 1e9
 	for i in sites.size():
 		if not friends.any(func(f): return f.group == i and f.state == "wait"):
 			continue
 		var d := sites[i].distance_to(here)
+		near = minf(near, d)
 		if d < 46.0 and _siege & (1 << i) == 0:
 			# Whoever is still out here has company
 			_siege |= 1 << i
@@ -742,21 +777,26 @@ func _rescue(dt: float) -> void:
 			game._pack(n / 2, sites[i], 7.0, 26.0, 0.0)
 			game._pack(n - n / 2, sites[i], 7.0, 26.0, 0.0)
 			if _siege == 1 << i:
-				game.hud.banner("THEY ARE SURROUNDED", "Fight your way in, then stay with them for a moment", UI.GREEN, 3.0)
+				game.hud.banner("THEY ARE SURROUNDED", "Fight your way in, then stand in the green ring", UI.GREEN, 3.0)
 		var was := _free[i]
 		_free[i] = clampf(was + (dt / 2.4 if d < 4.5 and game.player.alive else -dt * 0.5), 0.0, 1.0)
 		if was <= 0.0 and _free[i] > 0.0:
 			game.sfx.play("crate_open", -6.0, 0.0)
 		if _free[i] >= 1.0:
 			_join(i)
-	var waiting := 0
-	for f in friends:
-		if f.state == "wait":
-			waiting += 1
-	var alive: int = friends.reduce(func(n, f): return n + (0 if f.state == "dead" else 1), 0)
-	note = "WITH YOU  %d     STILL OUT THERE  %d" % [following(), waiting]
-	_press(dt, 0.2 + clock / 170.0 + 0.25 * following() / maxi(1, need), 0.35 if following() > 0 else 0.0)
-	game.relay_up = following() > 0
+	var waiting := _count(["wait"])
+	var along := following()
+	var fallen := _count(["down"])
+	if fallen > 0:
+		note = "HELP THEM UP!  STAND NEXT TO THEM"
+	elif along > 0:
+		note = "TAKE THEM HOME, OR GET THE OTHERS FIRST"
+	elif near < 46.0:
+		note = "STAND IN THE GREEN RING TO GET THEM OUT"
+	else:
+		note = "%s OUT THERE.  FOLLOW THE GREEN MARKERS" % ("%d PEOPLE" % waiting if waiting > 1 else "ONE PERSON")
+	_press(dt, 0.2 + clock / 170.0 + 0.25 * along / maxi(1, need), minf(0.6, 0.32 + 0.012 * game.wave) if along > 0 else 0.0)
+	game.relay_up = _count(["follow"]) > 0
 	# A flare over everybody who is still waiting
 	_pulse -= dt
 	if _pulse <= 0.0:
@@ -765,13 +805,36 @@ func _rescue(dt: float) -> void:
 			if friends.any(func(f): return f.group == i and f.state == "wait") and sites[i].distance_to(game.player.global_position) < 140.0:
 				game.fx.part(Fx.SMOKE_A, sites[i] + Vector3(0, 0.3, 0), Vector3(0.3, 2.6, 0.1), Vector2(0.5, 3.2), 3.4, Color(1.0, 0.24, 0.16, 0.55))
 				game.fx.part(Fx.GLOW, sites[i] + Vector3(0, 0.3, 0), Vector3.ZERO, Vector2(1.8, 2.4), 0.45, Color(1.0, 0.25, 0.12, 0.8), true)
-	if alive == 0:
-		game.hud.banner("NOBODY LEFT TO SAVE", "Get yourself home", UI.RED, 2.6, true)
-		game._fall_back(false)
-	elif waiting == 0 and not friends.any(func(f): return f.state == "down"):
-		game.sfx.play("relay_done", 0.0, 0.0)
-		game.run.missions = int(game.run.get("missions", 0)) + 1
+	if waiting > 0:
+		return
+	if along == 0:
+		if _count(["safe"]) == 0:
+			game.hud.banner("NOBODY LEFT TO SAVE", "Get yourself home", UI.RED, 2.6, true)
+			game._fall_back(false)
+		else:
+			_well_done()
+			game.all_home()
+	elif fallen == 0:
+		_well_done()
 		game._fall_back(true)
+
+
+## Whoever comes through the gate together is announced together.
+func _greet(dt: float) -> void:
+	if _came == 0:
+		return
+	_came_wait -= dt
+	if _came_wait <= 0.0 and game.phase == game.Phase.MISSION:
+		_came = 0
+		var out := _count(["wait"])
+		game.sfx.play("win", -5.0, 0.0)
+		game.hud.banner("%d SAFE" % _count(["safe"]), "%d still out there" % out if out > 0 else "", UI.GREEN, 2.6, true)
+		game.progress.save()             # they stay saved, whatever happens to you
+
+
+func _well_done() -> void:
+	game.sfx.play("relay_done", 0.0, 0.0)
+	game.run.missions = int(game.run.get("missions", 0)) + 1
 
 
 ## A place in the back of the truck
@@ -796,12 +859,131 @@ func _join(group: int) -> void:
 	var rest := sites.filter(func(q): return friends.any(func(o): return o.state == "wait" and sites[o.group] == q))
 	if not rest.is_empty():
 		_crate(_nearest(rest))
-	game.hud.banner("%d WITH YOU" % following(), "Keep them close. Stand by them if they fall", UI.GREEN, 2.4, true)
+	game.hud.banner("%d WITH YOU" % following(), "They run where you run. Any gate will do", UI.GREEN, 2.8, true)
 	game.sfx.play("job", 0.0, 0.0)
 	game.give_xp(25 * n)
 
 
-## One survivor, every frame: waiting, running after you along your own footsteps, or down and bleeding.
+## Nothing in the way for somebody on foot?
+func _open_way(a: Vector3, b: Vector3) -> bool:
+	var to := Vector2(b.x - a.x, b.z - a.z)
+	var n := int(to.length() / 1.2) + 1
+	var was: float = world.height(a.x, a.z)
+	for i in range(1, n + 1):
+		var x := a.x + to.x * i / n
+		var z := a.z + to.y * i / n
+		var h: float = world.height(x, z)
+		if absf(h - was) > 0.8 or not world.can_stand(x, z):
+			return false
+		was = h
+	return true
+
+
+## The latest of your footsteps it can reach in a straight line: nobody runs your circles after you
+func _shorten(f: Friend) -> void:
+	var k := _steps.size() - 1
+	for tries in 7:
+		if k <= f.trail:
+			return
+		if _steps[k].distance_squared_to(f.foe.pos) < 780.0 and _open_way(f.foe.pos, _steps[k]):
+			f.trail = k
+			return
+		k -= 2 + 3 * tries
+
+
+func _in_sight(p: Vector3) -> bool:
+	var cam := get_viewport().get_camera_3d()
+	return cam != null and cam.global_position.distance_to(p) < 75.0 and cam.is_position_in_frustum(p + Vector3(0, 1.0, 0))
+
+
+## Nobody gets lost: whoever fell far behind, and is out of your sight, turns up a few steps behind you.
+func _catch_up(f: Friend) -> void:
+	if _in_sight(f.foe.pos):
+		return
+	var me: Vector3 = game.player.global_position
+	for k in range(_steps.size() - 1, maxi(-1, _steps.size() - 90), -1):
+		var q := _steps[k]
+		var d := q.distance_to(me)
+		if d > 11.0 and d < 27.0 and not _in_sight(q):
+			f.foe.pos = Vector3(q.x, game.horde.smooth_height(q.x, q.z), q.z)
+			f.trail = k
+			f.behind = 0.0
+			return
+
+
+## Through the gate: this one is safe, whatever happens now.
+func _arrive(f: Friend) -> void:
+	f.state = "safe"
+	f.since = 0.0
+	f.foe.cool = 0.0
+	f.way = [_corner(f.foe.pos)]
+	_came += 1
+	_came_wait = 0.9
+	game.progress.rescued += 1
+	game.run.rescued = int(game.run.get("rescued", 0)) + 1
+	game.progress.recalc()
+	game.hud.points("SAFE", UI.GREEN)
+	game.give_xp(30)
+
+
+## Somewhere to stand in the Yard, not far from here and out of everybody's way
+func _corner(from: Vector3) -> Vector3:
+	var taken := friends.filter(func(o): return o.state == "safe" and not o.way.is_empty()).map(func(o): return o.way[-1]) + _people.map(func(p): return p.pos)
+	for tries in 90:
+		var a := atan2(-from.z, -from.x) + randf_range(-1.3, 1.3)
+		var p := from + Vector3(cos(a), 0, sin(a)) * randf_range(5.0, 12.0 + tries * 0.15)
+		if absf(p.x) < 21.0 and absf(p.z) < 21.0 and absf(p.x) > 3.4 and absf(p.z) > 3.4 and _level(p.x, p.z) and taken.all(func(o): return o.distance_to(p) > 1.5) and _open_way(from, p):
+			return Vector3(p.x, world.height(p.x, p.z), p.z)
+	return from
+
+
+## The wave is over. Whoever is still behind you comes in after you, and everybody you saved is counted.
+func come_in() -> int:
+	var n := 0
+	for f in friends:
+		if f.state == "safe":
+			n += 1
+		elif f.state == "ride" or f.state in ["follow", "down"] and f.foe.pos.distance_to(game.player.global_position) < 60.0:
+			n += 1
+			var b := f.foe
+			if f.state == "ride":
+				b.pos = game.truck.global_transform * Vector3(2.2 * signf(f.side + 0.01), 0, 1.0)
+			b.pos.y = game.horde.smooth_height(b.pos.x, b.pos.z)
+			var inside := absf(b.pos.x) < HOME and absf(b.pos.z) < HOME
+			var gate: Vector3 = game._gate_towards(b.pos) * 0.74
+			_arrive(f)
+			if not inside:
+				f.way = [game._gate_towards(b.pos) * 1.12, gate, _corner(gate)]
+	_came = 0
+	return n
+
+
+## On the way to a place in the Yard, and glad to be there
+func _walk_in(b: Horde.Foe, way: Array, dt: float) -> void:
+	if way.is_empty():
+		b.speed_mul = 1.0
+		if b.cool > 0.0:
+			b.cool -= dt
+			if b.cool <= 0.0:
+				b.play(b.kind.clips.rest)
+		return
+	var to: Vector3 = way[0] - b.pos
+	to.y = 0.0
+	if to.length() < (0.5 if way.size() == 1 else 1.6):
+		way.pop_front()
+		if way.is_empty():
+			b.cool = randf_range(3.0, 5.0)
+			b.play(b.kind.clips.cheer)
+		return
+	var sp := 4.8 if way.size() == 1 else 8.5
+	b.pos += to.normalized() * sp * dt
+	b.yaw = lerp_angle(b.yaw, atan2(to.x, to.z), minf(1.0, dt * 9.0))
+	b.play(b.kind.clips.run)
+	b.speed_mul = clampf(sp / float(b.kind.clips.run.speed), 0.6, 1.7)
+	_settle(b, dt)
+
+
+## One survivor, every frame: waiting, running after you, down and bleeding, or home.
 func _live(f: Friend, dt: float) -> void:
 	var b := f.foe
 	var me: Vector3 = game.player.global_position
@@ -819,7 +1001,7 @@ func _live(f: Friend, dt: float) -> void:
 				game.horde._turn(b, me, dt * 6.0)
 		"ride":
 			var t: Truck = game.truck
-			if not t.driven or not t.alive:
+			if not t.driven or not t.alive or (absf(t.global_position.x) < HOME - 4.0 and absf(t.global_position.z) < HOME - 4.0):
 				f.state = "follow"
 				b.pos = t.global_transform * Vector3(2.2 * signf(f.side + 0.01), 0, 1.0)
 				f.trail = maxi(0, _steps.size() - 1)
@@ -828,57 +1010,56 @@ func _live(f: Friend, dt: float) -> void:
 			b.yaw = t.rotation.y + PI + (0.5 if f.side > 0.0 else -0.5)
 			b.play(b.kind.clips.cower)
 		"follow":
-			if game.player.ride == game.truck and absf(game.truck.speed) < 9.0 and d < 6.0 and friends.filter(func(q): return q.state == "ride").size() < 4:
+			if absf(b.pos.x) < HOME and absf(b.pos.z) < HOME and b.pos.y < 1.0 and not game.siege and world.can_stand(b.pos.x, b.pos.z):
+				_arrive(f)
+				return
+			if game.player.ride == game.truck and absf(game.truck.speed) < 9.0 and d < 6.5 and not game.player.in_yard and _count(["ride"]) < 4:
 				f.state = "ride"
 				game.sfx.play_at("jump", b.pos, 3.0)
 				game.hud.points("ON BOARD", UI.GREEN)
 				return
-			if f.since > 6.0:
-				f.hp = minf(90.0 + 14.0 * game.wave, f.hp + 12.0 * dt)
+			if f.since > 5.0:
+				f.hp = minf(_tough(), f.hp + 14.0 * dt)
+			var last := _steps.size() - 1
 			var goal := me
-			if d > 6.0 and not _steps.is_empty():
-				# Along your footsteps, cutting the corner whenever a later one is close
-				f.trail = clampi(f.trail, 0, _steps.size() - 1)
-				for k in range(mini(_steps.size() - 1, f.trail + 14), f.trail, -1):
-					if _steps[k].distance_to(b.pos) < 3.0:
-						f.trail = k
-						break
-				if _steps[f.trail].distance_to(b.pos) < 1.5:
-					f.trail = mini(f.trail + 1, _steps.size() - 1)
+			if d < 7.0 or last < 0:
+				f.trail = last                  # right with you: wherever you ran before does not matter any more
+				f.behind = 0.0
+			else:
+				f.trail = clampi(f.trail, 0, last)
+				f.look -= dt
+				if f.look <= 0.0:
+					f.look = randf_range(0.25, 0.4)
+					_shorten(f)
+				if Vector2(_steps[f.trail].x - b.pos.x, _steps[f.trail].z - b.pos.z).length() < 1.5:
+					f.trail = mini(f.trail + 1, last)
 				goal = _steps[f.trail]
-				if b.pos.distance_to(goal) > 16.0:
-					f.trail = mini(f.trail + 1, _steps.size() - 1)
+				f.behind = f.behind + dt if d > 30.0 else 0.0
+				if f.behind > 1.0:
+					f.behind = 0.5
+					_catch_up(f)
 			var stop := 2.6 + 1.3 * absf(f.side)
 			var to := goal - b.pos
 			to.y = 0.0
 			if d > stop:
-				var sp := clampf(5.2 + (d - 5.0) * 0.55, 3.4, 11.5)
-				var side := Vector3(to.z, 0, -to.x).normalized() * f.side * (0.9 if d < 12.0 else 0.25)
-				var v := (to.normalized() + side * 0.35).normalized() * sp
-				var push := Vector3.ZERO
-				for o in friends:
-					if o != f and o.foe.pos.distance_squared_to(b.pos) < 1.0:
-						push += (b.pos - o.foe.pos) * 2.0
-				v += push
-				b.pos += v * dt
-				b.vel = v
-				b.yaw = lerp_angle(b.yaw, atan2(v.x, v.z), minf(1.0, dt * 9.0))
-				b.play(b.kind.clips.run)
-				b.speed_mul = clampf(sp / float(b.kind.clips.run.speed), 0.6, 1.7)
+				_run(f, to, clampf(5.2 + (d - 5.0) * 0.55, 3.4, 12.5), 0.9 if d < 12.0 else 0.25, dt)
+			elif d < 1.9 and game.player.ride == null:
+				_make_room(f, me, dt)
 			else:
 				b.play(b.kind.clips.idle)
 				b.speed_mul = 1.0
 				game.horde._turn(b, b.pos - (me - b.pos), dt * 2.0)
-			var y: float = maxf(game.horde.smooth_height(b.pos.x, b.pos.z), -20.0)
-			b.pos.y = lerpf(b.pos.y, y, minf(1.0, dt * 9.0))
+			_settle(b, dt)
 		"down":
 			f.bleed -= dt
-			if d < 2.6 and game.player.alive:
+			if d < (LIFT_R if game.player.ride == null else 5.0) and game.player.alive:
 				f.help += dt
-				if f.help > 1.3:
+				if f.help > LIFT:
 					f.state = "follow"
-					f.hp = 60.0 + 8.0 * game.wave
+					f.hp = _tough() * 0.6
+					f.since = 0.0
 					f.help = 0.0
+					f.trail = maxi(0, _steps.size() - 1)
 					b.play(b.kind.clips.idle)
 					game.sfx.play("heal")
 					game.hud.points("BACK ON THEIR FEET", UI.GREEN)
@@ -886,22 +1067,61 @@ func _live(f: Friend, dt: float) -> void:
 				f.help = maxf(0.0, f.help - dt)
 			if f.bleed <= 0.0:
 				f.state = "dead"
-				game.hud.banner("YOU LOST ONE", "%d left" % following(), UI.RED, 2.2, true)
+				game.hud.banner("YOU LOST ONE", "%d still with you" % following() if following() > 0 else "", UI.RED, 2.2, true)
 				game.sfx.play("relay_hurt", 0.0, 0.0)
+		"safe":
+			_walk_in(b, f.way, dt)
 		"dead":
 			b.dissolve = minf(1.0, b.dissolve + dt * 0.25)
+
+
+func _run(f: Friend, to: Vector3, sp: float, weave: float, dt: float) -> void:
+	var b := f.foe
+	var side := Vector3(to.z, 0, -to.x).normalized() * f.side * weave
+	var v := (to.normalized() + side * 0.35).normalized() * sp
+	for o in friends:
+		if o != f and o.foe.pos.distance_squared_to(b.pos) < 1.0:
+			v += (b.pos - o.foe.pos) * 2.0
+	b.pos += v * dt
+	b.vel = v
+	b.yaw = lerp_angle(b.yaw, atan2(v.x, v.z), minf(1.0, dt * 9.0))
+	b.play(b.kind.clips.run)
+	b.speed_mul = clampf(sp / float(b.kind.clips.run.speed), 0.6, 1.7)
+
+
+## Nobody stands in your face: a step or two out of the way
+func _make_room(f: Friend, me: Vector3, dt: float) -> void:
+	var b := f.foe
+	var out := Vector3(b.pos.x - me.x, 0, b.pos.z - me.z)
+	out = out.normalized() if out.length() > 0.05 else Vector3(cos(f.side * 9.0), 0, sin(f.side * 9.0))
+	for turn: float in [0.0, 1.1, -1.1, 2.2, -2.2]:
+		var v := out.rotated(Vector3.UP, turn)
+		var p := b.pos + v * 0.7
+		if world.can_stand(p.x, p.z) and absf(world.height(p.x, p.z) - world.height(b.pos.x, b.pos.z)) < 0.6:
+			b.pos += v * 4.2 * dt
+			b.play(b.kind.clips.run)
+			b.speed_mul = 0.8
+			b.yaw = lerp_angle(b.yaw, atan2(v.x, v.z), minf(1.0, dt * 8.0))
+			return
+
+
+func _settle(b: Horde.Foe, dt: float) -> void:
+	var y: float = maxf(game.horde.smooth_height(b.pos.x, b.pos.z), -20.0)
+	b.pos.y = lerpf(b.pos.y, y, minf(1.0, dt * 9.0))
 
 
 func hurt_friend(f: Friend, dmg: float) -> void:
 	if f.state != "follow":
 		return
-	f.hp -= dmg
+	# Next to you they keep their heads down
+	f.hp -= dmg * (0.6 if f.foe.pos.distance_to(game.player.global_position) < 9.0 else 1.0)
 	f.since = 0.0
 	f.foe.flash = 0.7
 	game.fx.hit_flesh(f.foe.body_pos(), Vector3.UP, false, false)
 	if f.hp <= 0.0:
+		f.hp = 0.0
 		f.state = "down"
-		f.bleed = 16.0
+		f.bleed = BLEED
 		f.help = 0.0
 		f.foe.play(f.foe.kind.clips.death)
 		game.sfx.play("hurt", 2.0, 0.02, 0.92)
@@ -929,24 +1149,29 @@ func strike_goal(f: Horde.Foe, dmg: float) -> void:
 		return
 	for q in friends:
 		if q.state == "follow" and Vector2(q.foe.pos.x - f.pos.x, q.foe.pos.z - f.pos.z).length() < float(f.kind.st.reach) + 1.2:
-			hurt_friend(q, dmg * 1.4)
+			hurt_friend(q, dmg)
 			return
 
 
-## You are through the gate: everybody who kept up is safe.
-func brought_home() -> int:
-	var n := 0
-	for f in friends:
-		if f.state in ["follow", "down", "ride"] and f.foe.pos.distance_to(game.player.global_position) < 46.0:
-			n += 1
-	return n
+## Room to stand in the Yard: nothing on the ground, and not where something is going to be built
+func _level(x: float, z: float) -> bool:
+	for dx: float in [-1.0, 0.0, 1.0]:
+		for dz: float in [-1.0, 0.0, 1.0]:
+			if world.height(x + dx, z + dz) > 0.35:
+				return false
+	return (absf(x - 14.6) > 7.0 or absf(z + 21.2) > 3.6) and (absf(x + 16.6) > 5.6 or absf(z - 20.6) > 3.6) and (absf(x - 14.0) > 10.0 or absf(z - 13.6) > 6.4) and (absf(x + 19.6) > 4.4 or absf(z - 7.2) > 3.0)
 
 
 ## The people of the Yard: everybody you saved, up to a dozen of them on their feet.
 func home(_a := []) -> void:
 	for p in _people:
-		game.horde.friends.erase(p)
+		if not _new.has(p):
+			game.horde.friends.erase(p)
 	_people.clear()
+	for p: Horde.Foe in _new:            # the ones who have just come in stay where they are
+		_people.append(p)
+		if not game.horde.friends.has(p):
+			game.horde.friends.append(p)
 	var r := RandomNumberGenerator.new()
 	r.seed = 77
 	var n := mini(game.progress.rescued, 14)
@@ -961,11 +1186,7 @@ func home(_a := []) -> void:
 		var z := r.randf_range(-20.0, 20.0)
 		if Vector2(x, z).length() < 7.5 or absf(x) < 4.0 or absf(z) < 4.0:
 			continue
-		var ok := true
-		for dx in [-1.0, 0.0, 1.0]:
-			for dz in [-1.0, 0.0, 1.0]:
-				ok = ok and world.height(x + dx, z + dz) < 0.35
-		ok = ok and (absf(x - 14.6) > 7.0 or absf(z + 21.2) > 3.6) and (absf(x + 16.6) > 5.6 or absf(z - 20.6) > 3.6) and (absf(x - 14.0) > 10.0 or absf(z - 13.6) > 6.4) and (absf(x + 19.6) > 4.4 or absf(z - 7.2) > 3.0)      # not on the plots
+		var ok := _level(x, z)
 		for p in _people:
 			ok = ok and p.pos.distance_to(Vector3(x, 0, z)) > 1.3
 		if ok:
@@ -975,7 +1196,10 @@ func home(_a := []) -> void:
 
 func _breathe(dt: float) -> void:
 	for p in _people:
-		p.frame += p.rate * dt
+		p.frame += p.rate * dt * (p.speed_mul if p.clip.loop else 1.0)
+		p.mixing = maxf(0.0, p.mixing - dt * 7.0)
+	for p: Horde.Foe in _new:
+		_walk_in(p, _new[p], dt)
 
 
 func cheer() -> void:
@@ -1600,7 +1824,7 @@ func _draw_rings() -> void:
 				n += 1
 	for f in friends:
 		if f.state == "down":
-			_ring(n, f.foe.pos, 1.7, UI.RED, f.help / 1.3, 1.0)
+			_ring(n, f.foe.pos, LIFT_R - 0.6, UI.RED, f.help / LIFT, 1.0)
 			n += 1
 	_ring_mm.visible_instance_count = mini(n, 16)
 
@@ -1618,6 +1842,14 @@ func markers() -> Array:
 	var out := []
 	var c: Color = LIST[id].color
 	var me: Vector3 = game.player.global_position
+	if id == "rescue" and not game.phase_safe():
+		for f in friends:
+			if f.state == "down":
+				out.append({"at": f.foe.pos + Vector3(0, 0.9, 0), "icon": "cross", "color": UI.RED, "r": 20.0, "bar": f.bleed / BLEED})
+			elif f.state == "follow" and (f.since < 1.5 or f.hp < _tough() * 0.5):
+				out.append({"at": f.foe.pos + Vector3(0, 2.3, 0), "icon": "person", "color": UI.AMBER if f.hp > _tough() * 0.3 else UI.RED, "r": 11.0, "bar": f.hp / _tough(), "far": false, "edge": false})
+		if active and following() > 0 and not game.player.in_yard:
+			out.append({"at": game._gate_towards(me) + Vector3(0, 3.0, 0), "icon": "yard", "color": Color(0.55, 0.85, 1.0), "r": 18.0})
 	if active and game.phase == game.Phase.MISSION:
 		match id:
 			"purge":
@@ -1646,11 +1878,6 @@ func markers() -> Array:
 				for f in elites:
 					if f.alive:
 						out.append({"at": f.head_pos() + Vector3(0, 0.9, 0), "icon": "skull", "color": AFFIX[f.elite][1]})
-	for f in friends:
-		if f.state == "down":
-			out.append({"at": f.foe.pos + Vector3(0, 1.4, 0), "icon": "cross", "color": UI.RED if int(clock * 4.0) % 2 == 0 else Color.WHITE, "bar": f.bleed / 16.0})
-		elif f.state == "follow" and f.since < 2.0:
-			out.append({"at": f.foe.pos + Vector3(0, 2.3, 0), "icon": "person", "color": UI.RED, "r": 11.0, "far": false})
 	for p in pods:
 		if not p.done:
 			out.append({"at": p.at + Vector3(0, 2.4, 0), "icon": "pod", "color": UI.GREEN})

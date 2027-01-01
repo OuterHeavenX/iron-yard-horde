@@ -277,6 +277,8 @@ func _markers(c: Control, cam: Camera3D, mid: Vector2) -> void:
 			s.y = maxf(s.y, mid.y)
 		var lim := Rect2(Vector2(110 + Settings.edges.x, 175), size - Vector2(220 + Settings.edges.x + Settings.edges.z, 325))
 		var off := behind or not lim.has_point(s)
+		if off and not m.get("edge", true):
+			continue
 		var col: Color = m.color
 		if off:
 			var d := (s - mid).normalized() if s.distance_to(mid) > 1.0 else Vector2.DOWN
@@ -381,6 +383,8 @@ func _objective(c: Control) -> void:
 			title = "WAVE %d   %s" % [game.wave, Missions.LIST[game.missions.id].name]
 			text = game.missions.note
 			col = Missions.LIST[game.missions.id].color
+			if game.missions.id == "rescue" and game.missions._count(["down"]) > 0:
+				col = UI.RED if int(_t * 3.0) % 2 == 0 else Color(1.0, 0.65, 0.55)
 		game.Phase.DEPLOY:
 			text = "REACH %s" % game.relay_name
 			col = UI.CYAN
@@ -391,7 +395,7 @@ func _objective(c: Control) -> void:
 				text = "GET BACK TO THE RELAY"
 				col = UI.RED
 		game.Phase.FALLBACK:
-			text = "RUN FOR THE YARD"
+			text = "RUN FOR THE YARD" if game.missions.following() == 0 else "BRING THEM HOME"
 			col = UI.RED if int(_t * 3.0) % 2 == 0 else Color(1.0, 0.65, 0.55)
 	UI.shift(c, Vector2(0, Settings.edges.y))
 	UI.write(c, Vector2(x, 38), title, 30, UI.TEXT, UI.head, HORIZONTAL_ALIGNMENT_CENTER)
@@ -419,9 +423,11 @@ func _objective(c: Control) -> void:
 			UI.bar(c, Rect2(x - 180, y, 360, 12), _relay_shown, rc)
 			UI.write(c, Vector2(x - 190, y + 12), {"cells": "TOWER", "payload": "BOMB"}.get(game.missions.id, "GENERATOR"), 17, rc, UI.bold, HORIZONTAL_ALIGNMENT_RIGHT)
 			y += 18.0
+		if game.missions.id == "rescue":
+			y += _people(c, x, y)
 	elif ph == game.Phase.FALLBACK:
-		if game.missions.id == "rescue" and game.missions.following() > 0:
-			UI.write(c, Vector2(x, y + 32.0), "%d WITH YOU" % game.missions.following(), 22, UI.GREEN, UI.bold, HORIZONTAL_ALIGNMENT_CENTER)
+		if game.missions.id == "rescue" and not game.missions.friends.is_empty():
+			y += _people(c, x, y)
 		UI.bar(c, Rect2(x - 180, y, 360, 12), 1.0 - game.yard_distance() / maxf(1.0, game.run_length), UI.RED)
 		y += 18.0
 	var boss: Horde.Foe = game.horde.boss
@@ -441,6 +447,38 @@ func _objective(c: Control) -> void:
 		UI.write(c, Vector2(x, y + 38), "%s.  %s" % [str(af[0]).capitalize(), af[2]], 17, Color(1, 1, 1, 0.75), UI.bold, HORIZONTAL_ALIGNMENT_CENTER)
 	_low = y + Settings.edges.y + (48.0 if boss or rival else 0.0)
 	UI.shift(c)
+
+
+## Everybody you are here for: waiting, with you, down, home or lost, and how they are doing
+func _people(c: Control, x: float, y: float) -> float:
+	var all: Array = game.missions.friends
+	var step := 42.0
+	var at := Vector2(x - step * (all.size() - 1) * 0.5, y + 20.0)
+	for f: Missions.Friend in all:
+		var col := Color(1, 1, 1, 0.45)
+		var icon := "person"
+		var bar := -1.0
+		match f.state:
+			"follow", "ride":
+				bar = clampf(f.hp / game.missions._tough(), 0.0, 1.0)
+				col = UI.GREEN if bar > 0.55 else (UI.AMBER if bar > 0.28 else UI.RED)
+			"down":
+				bar = clampf(f.bleed / Missions.BLEED, 0.0, 1.0)
+				col = UI.RED if int(_t * 4.0) % 2 == 0 else Color(1.0, 0.75, 0.7)
+				icon = "cross"
+			"safe":
+				col = UI.CYAN
+				icon = "tick"
+			"dead":
+				col = Color(0.6, 0.35, 0.35, 0.7)
+				icon = "skull"
+		UI.dot(c, at, 16.5, Color(0.02, 0.03, 0.06, 0.66))
+		UI.ring(c, at, 16.5, 2.5, Color(col, col.a * 0.9))
+		UI.icon(c, icon, at, 11.5, col)
+		if bar >= 0.0:
+			UI.bar(c, Rect2(at.x - 15.0, at.y + 20.0, 30.0, 8.0), bar, col, Color(0, 0, 0, 0.75), 1.5)
+		at.x += step
+	return 52.0
 
 
 func _saved_note(c: Control) -> void:
@@ -487,6 +525,11 @@ func _radar(c: Control, p: Player) -> void:
 		n += 1
 		if n > 70:
 			break
+	for f: Missions.Friend in game.missions.friends:
+		if f.state in ["follow", "down"]:
+			var dx := f.foe.pos.x - p.global_position.x
+			var dz := f.foe.pos.z - p.global_position.z
+			UI.dot(c, at + (Vector2(dx * cs - dz * sn, dx * sn + dz * cs) / reach * r).limit_length(r - 5.0), 4.0, UI.GREEN if f.state == "follow" else Color.WHITE)
 	# What the side job is after
 	if game.jobs.id in ["barrel", "car"]:
 		var spots := []

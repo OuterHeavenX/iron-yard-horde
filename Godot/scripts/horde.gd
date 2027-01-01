@@ -38,7 +38,7 @@ const BOSSES := {
 	"harbinger": ["THE HARBINGER", UI.AMBER, "SHOOT IT DOWN, THEN GO FOR THE FURNACE"],
 }
 const GLOWS := {"burrower": Color(0.45, 1.0, 0.20), "harbinger": Color(1.0, 0.50, 0.14), "screamer": Color(0.75, 0.95, 1.0)}
-const MOST := {"matriarch": 2, "harbinger": 2, "survivor": 24, "burrower": 14, "screamer": 16}
+const MOST := {"matriarch": 2, "harbinger": 2, "survivor": 28, "burrower": 14, "screamer": 16}
 
 
 class Clip:
@@ -270,6 +270,9 @@ func setup(p_game: Node, p_world: World, told := Callable()) -> void:
 			m.set_shader_parameter("nre_tex", load("res://assets/horde/%s_nre.png" % n))
 			m.set_shader_parameter("head_bone", float(d.head_bone))
 			m.set_shader_parameter("neck", Vector3(d.neck[0], d.neck[1], d.neck[2]))
+			if n == "survivor":
+				m.set_shader_parameter("glow_power", 0.30)       # a safety vest, not a lamp
+				m.set_shader_parameter("paint", 0.50)
 			m.set_shader_parameter("glow_color", GLOWS.get(n, Color(0.75, 0.25, 1.0) if k.st.alien else Color(1.0, 0.45, 0.12)))
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -698,9 +701,11 @@ func _steer(f: Foe, dt: float, dist: float) -> void:
 	if f.hunts_relay:
 		if not game.relay_up:
 			f.hunts_relay = false
-		elif dist > 9.0 or not pl.alive or pl.in_yard:
-			goal = game.missions.goal_of(f)
-			to_relay = true
+		else:
+			var prey: Vector3 = game.missions.goal_of(f)
+			if dist > 9.0 or not pl.alive or pl.in_yard or game.missions.id == "rescue" and prey.distance_squared_to(f.pos) < dist * dist:
+				goal = prey
+				to_relay = true
 	elif f.wander and not f.alerted:
 		# Strays shuffle about until they notice you
 		if dist < 24.0 or game.phase_loud:
@@ -726,7 +731,7 @@ func _steer(f: Foe, dt: float, dist: float) -> void:
 	if f.big and _leap(f, dt, dist):
 		return
 	# Attack when close enough
-	var reach: float = st.reach * (f.size if f.size > 1.15 else 1.0) + ((1.1 if game.missions.id != "siege" else 2.4) if to_relay else 0.0)
+	var reach: float = st.reach * (f.size if f.size > 1.15 else 1.0) + ({"siege": 2.4, "rescue": 0.1}.get(game.missions.id, 1.1) if to_relay else 0.0)
 	if far < reach and absf(rise) < 2.6 + st.reach * 0.5 and f.cool <= 0.0 and (to_relay or (pl.alive and not pl.in_yard)) and _may_swing(f, to_relay):
 		f.state = ATTACK
 		f.t = 0.0
@@ -1308,7 +1313,7 @@ func _strike(f: Foe) -> void:
 		return
 	var goal := _goal(f)
 	var gap := Vector2(goal.x - f.pos.x, goal.z - f.pos.z).length()
-	if f.hunts_relay and game.relay_up and gap < st.reach + (2.2 if game.missions.id != "siege" else 3.4):
+	if f.hunts_relay and game.relay_up and gap < st.reach + float({"siege": 3.4, "rescue": 1.0}.get(game.missions.id, 2.2)):
 		game.missions.strike_goal(f, dmg)
 		return
 	var pl: Node3D = game.player

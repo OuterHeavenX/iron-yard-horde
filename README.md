@@ -10,7 +10,7 @@ This is a separate game next to the original Iron Yard. Nothing in the original 
 
 ## What a wave can bring
 
-- **Eight missions:** hold a relay, burn out alien nests, bring survivors home (they live in the Yard from then on), carry power cells to a lightning tower, walk a bomb robot to its target, hunt three marked monsters, stay alive after the gates jam behind you, or defend the generator when the Yard's shield fails and the horde comes inside. The same one never comes twice in a row.
+- **Eight missions:** hold a relay, burn out alien nests, bring survivors home, all at once or group by group (they live in the Yard from then on), carry power cells to a lightning tower, walk a bomb robot to its target, hunt three marked monsters, stay alive after the gates jam behind you, or defend the generator when the Yard's shield fails and the horde comes inside. The same one never comes twice in a row.
 - **Twists** on about every other wave from wave 4: fog, blackout, meteors, low gravity, frenzy, exploding zombies, headshots that hit twice as hard, giants.
 - **On the way:** twelve kinds of side jobs, supply pods, a looter to chase, meteors with alien cores, named elites, five power-ups, and fuel barrels and cars that blow up.
 - **A boss every fifth wave:** the Matriarch, the Harbinger (it flies) and the Colossus take turns.

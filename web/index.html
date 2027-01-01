@@ -59,8 +59,8 @@ canvas { position: absolute; inset: 0; display: block; outline: none; touch-acti
 <script>
 // ---- Big files. build_web.py fills this in: each file is stored in pieces small enough for any host,
 // the program itself gzipped (39 MB down to 10), and every piece is named after its contents.
-const PIECES = {"index.wasm": {"type": "application/wasm", "gzip": true, "files": [{"url": "data/wasm-0-831bf96efdeb.bin", "size": 10074695}]}, "index.pck": {"type": "application/octet-stream", "gzip": false, "files": [{"url": "data/pck-0-dc7d2c55d814.bin", "size": 18874368}, {"url": "data/pck-1-f35ff0a1f03c.bin", "size": 18874368}, {"url": "data/pck-2-5582da3cb1b3.bin", "size": 18874368}, {"url": "data/pck-3-feaa2c2f5fcd.bin", "size": 14673496}]}};
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":71296600,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const PIECES = {"index.wasm": {"type": "application/wasm", "gzip": true, "files": [{"url": "data/wasm-0-831bf96efdeb.bin", "size": 10074695}]}, "index.pck": {"type": "application/octet-stream", "gzip": false, "files": [{"url": "data/pck-0-7912a5c62201.bin", "size": 18874368}, {"url": "data/pck-1-f35ff0a1f03c.bin", "size": 18874368}, {"url": "data/pck-2-5582da3cb1b3.bin", "size": 18874368}, {"url": "data/pck-3-be179d53a085.bin", "size": 14681608}]}};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":71304712,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const $ = (id) => document.getElementById(id);
 const plainFetch = window.fetch.bind(window);
 const total = Object.values(PIECES).reduce((n, p) => n + p.files.reduce((m, f) => m + f.size, 0), 0);

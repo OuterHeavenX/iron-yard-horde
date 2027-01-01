@@ -9,6 +9,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_disabl
 uniform sampler2D nre_tex : filter_linear_mipmap, repeat_disable;
 uniform vec3 glow_color : source_color = vec3(1.0);
 uniform float glow_power = 3.0;
+uniform float paint = 0.84;                                             // how light its colours are
 uniform float head_bone = -1.0;
 uniform vec3 neck = vec3(0.0);
 uniform float rim = 0.35;
@@ -111,7 +112,7 @@ void fragment() {
 		}
 		eaten = smoothstep(dissolve + 0.16, dissolve, k);
 	}
-	vec3 base = a.rgb * mix(vec3(1.0), tint, a.a) * 0.84;
+	vec3 base = a.rgb * mix(vec3(1.0), tint, a.a) * paint;
 	ALBEDO = base;
 	ROUGHNESS = n.b;
 	SPECULAR = 0.4;

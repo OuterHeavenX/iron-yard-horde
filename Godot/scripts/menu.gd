@@ -216,13 +216,13 @@ func show_results() -> void:
 func show_help(back: String) -> void:
 	_open("help", 0.78)
 	_home = back
-	var v := _column("HOW IT WORKS", 860)
-	for s: Array in [["1", "Every wave is a different mission. The sign over the gate says which, and the marker shows where."], ["2", "Side jobs pay extra. Green pods hold ammo and health, glowing icons are power-ups. Elites and bosses drop special guns: walk over them."], ["3", "When the job is done, run. Everything left comes after you. Behind the shield you are safe, and the game saves itself."],
-			["4", "Scrap buys weapons, gear and buildings for your base: wall guns, medics, a gunsmith, a truck, a robot dog. Ability points buy skills."], ["5", "Kills in a row earn Deep Freeze, airstrikes, a helicopter and more. Dying ends the streak."]]:
+	var v := _column("HOW IT WORKS", clampi(int(size.x - Settings.edges.x - Settings.edges.z) - 130, 720, 1220))
+	for s: Array in [["1", "Every wave is a different mission. The sign over the gate says which, and the marker shows where."], ["2", "Side jobs pay extra. Green pods hold ammo and health, glowing icons are power-ups. Elites and bosses drop special guns: walk over them."], ["3", "Rescue: stand in the green ring, then lead the survivors through any gate, all at once or group by group. If one falls, stand next to them."],
+			["4", "When the job is done, run. Everything left comes after you. Behind the shield you are safe, and the game saves itself."], ["5", "Scrap buys weapons, gear and buildings for your base: wall guns, medics, a gunsmith, a truck, a robot dog. Ability points buy skills."], ["6", "Kills in a row earn Deep Freeze, airstrikes, a helicopter and more. Dying ends the streak."]]:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 16)
 		h.add_child(UI.label(s[0], 32, UI.AMBER, UI.head))
-		var l := UI.label(s[1], 26, UI.TEXT)
+		var l := UI.label(s[1], 25, UI.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(l)
