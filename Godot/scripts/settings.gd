@@ -3,10 +3,10 @@ extends RefCounted
 ## Options, saved in the browser (or user://). Everything is static so any script can read it.
 
 const PATH := "user://horde_settings.cfg"
-const LOOK := 3                      # goes up when the graphics change so much that every phone has to be measured again
+const LOOK := 4                      # goes up when the graphics change so much that every phone has to be measured again
 
-static var quality := 3              # 0 low, 1 medium, 2 high, 3 automatic
-static var auto_level := 1           # what "automatic" currently means
+static var quality := 3              # 0 low, 1 medium, 2 high, 3 automatic, 4 ultra
+static var auto_level := 1           # what "automatic" currently means: 0 low to 3 ultra
 static var measured := 0.0           # how long this device needs for one picture, in milliseconds; 0: not known yet
 static var look_sens := 1.0
 static var aim_sens := 0.7
@@ -17,13 +17,15 @@ static var music := 0.6
 static var auto_fire := false        # phones: shoot by itself when an enemy is in the crosshair
 static var aim_assist := true
 static var hints := true
+static var slowmo := true
 static var numbers := true           # damage numbers
 static var shake := 1.0
 static var pad := false             # a controller was the last thing touched (not saved)
 
 
+## How much detail to draw: 0 low, 1 medium, 2 high, 3 ultra
 static func level() -> int:
-	return auto_level if quality == 3 else quality
+	return auto_level if quality == 3 else mini(quality, 3)
 
 
 static func load_saved() -> void:
@@ -49,13 +51,14 @@ static func load_saved() -> void:
 	auto_fire = c.get_value("o", "auto_fire", auto_fire)
 	aim_assist = c.get_value("o", "aim_assist", aim_assist)
 	hints = c.get_value("o", "hints", hints)
+	slowmo = c.get_value("o", "slowmo", slowmo)
 	numbers = c.get_value("o", "numbers", numbers)
 	shake = c.get_value("o", "shake", shake)
 
 
 static func save() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["quality", "auto_level", "measured", "look_sens", "aim_sens", "invert_y", "fov", "volume", "music", "auto_fire", "aim_assist", "hints", "numbers", "shake"]:
+	for k: String in ["quality", "auto_level", "measured", "look_sens", "aim_sens", "invert_y", "fov", "volume", "music", "auto_fire", "aim_assist", "hints", "slowmo", "numbers", "shake"]:
 		c.set_value("o", k, _get_static(k))
 	c.set_value("o", "look", LOOK)
 	c.set_value("o", "stamp", Time.get_unix_time_from_system())
@@ -88,6 +91,7 @@ static func _get_static(k: String) -> Variant:
 		"auto_fire": return auto_fire
 		"aim_assist": return aim_assist
 		"hints": return hints
+		"slowmo": return slowmo
 		"numbers": return numbers
 		"shake": return shake
 	return null

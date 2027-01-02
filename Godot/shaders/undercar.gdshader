@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled;
+#include "air.gdshaderinc"
 // The dark under a parked car. The instance's scale is its size
 varying vec2 half_;
 varying float far;
@@ -14,5 +15,6 @@ void fragment() {
 	vec2 p = abs(UV - 0.5) * 2.0 * half_;
 	float d = length(max(p - half_ + 0.75, 0.0)) - 0.35;
 	ALBEDO = vec3(0.0);
-	ALPHA = 0.88 * smoothstep(0.42, -0.28, d) * far;
+	ALPHA = 0.80 * smoothstep(0.42, -0.28, d) * far;
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

@@ -236,6 +236,7 @@ func _barrel_goes(t: Thing) -> void:
 	_show_barrels()
 	game.jobs.did("barrel")
 	_go_up(t.at + Vector3(0, 0.6, 0), 4.6, 170.0, 20.0)
+	game.blaze.start(t.at, 0.95, 11.0, 1.7)
 
 
 func _car_goes(c: Cars.Car) -> void:
@@ -245,8 +246,10 @@ func _car_goes(c: Cars.Car) -> void:
 	var big := 1.35 if Cars.KINDS[c.kind] in ["bus", "truck"] else 1.0
 	_go_up(c.at.origin + Vector3(0, 0.9, 0), 5.8 * big, 300.0 * big, 26.0)
 	game.sfx.play_at("metal", c.at.origin, 6.0, 0.05, 0.6)
-	for i in 5:
-		game.fx.part(Fx.CHUNK, c.at.origin + Vector3(0, 1.2, 0), game.fx.rnd(6.0) + Vector3(0, 8.0, 0), Vector2(0.34, 0.3), 1.8, Color(0.06, 0.055, 0.05, 1.0), false, Vector3(15, 7, 0))
+	# What is left of it burns on for a while
+	var long := 1.4 if big > 1.0 else 1.0
+	game.blaze.start(c.at.origin, 1.45 * big, 34.0, 2.5 * big, [c.at * Vector3(0.1, 0.75, -1.45 * long), c.at * Vector3(-0.1, 0.95, 0.25), c.at * Vector3(0.15, 0.70, 1.75 * long)] as Array[Vector3])
+	game.debris.car(c.at.origin, c.was[1] if not c.was.is_empty() else c.tint, big)
 
 
 ## Unlike your own grenades, these hurt you a little too.

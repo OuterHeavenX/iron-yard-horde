@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_back, shadows_disabled;
 // Solid gold, for the trophies. Mirrors the sky, and a warm lamp over the shelf.
 #include "ambient.gdshaderinc"
+#include "air.gdshaderinc"
 uniform float studio = 0.0;          // 1: for taking its picture, away from any sky
 varying vec3 wn;
 varying vec3 wp;
@@ -22,4 +23,5 @@ void fragment() {
 	env += studio * (vec3(0.55) * smoothstep(-0.2, 0.9, r.z) + vec3(0.8) * smoothstep(0.55, 0.8, -r.x) * (1.0 - smoothstep(0.8, 0.95, -r.x)));
 	float spec = pow(max(dot(n, normalize(lamp + v)), 0.0), 70.0);
 	ALBEDO = tone * (env + 0.10 + 0.34 * max(dot(n, lamp), 0.0)) + vec3(1.0, 0.86, 0.60) * spec * 1.3;
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

@@ -56,6 +56,8 @@ print("tris per chunk", sorted([v["tris"] for k, v in index.items() if k.endswit
 # ------------------------------------------------------------------ what wet streets mirror: lamps and roofs from above
 from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter
+for c in d["veh"]:          # a burnt-out shell that stands inside another car is put away under the ground
+    if c[0] == 1 and any(o is not c and abs(o[2] - c[2]) < .5 and np.hypot(o[1] - c[1], o[3] - c[3]) < 1.6 and abs(c[1]) < 205 for o in d["veh"]): c[2] = -60
 d["grass"].astype("<f4").tofile(os.path.join(ART, "grass.bin")); np.concatenate([d["veh"], np.fromfile(os.path.join(BUILD, "car_sun.bin"), "<f4").reshape(-1, 2)], 1).astype("<f4").tofile(os.path.join(ART, "cars.bin")); d["steam"].astype("<f4").tofile(os.path.join(ART, "steam.bin")); d["halo"].astype("<f4").tofile(os.path.join(ART, "signs.bin")); MN = 1024; lm = np.zeros((MN, MN, 3), np.float32); hg = np.zeros((MN, MN), np.float32)
 for arr, k_, dy in ((d["lamps"], 1.0, 0), (d["glows"], .8, 0), (d["fires"], .9, .7)):
     for r_ in arr:

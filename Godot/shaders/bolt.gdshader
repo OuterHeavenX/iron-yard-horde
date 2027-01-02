@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+#include "air.gdshaderinc"
 // Alien plasma: a white-hot ball in a coloured shell
 varying vec3 c;
 void vertex() {
@@ -7,6 +8,7 @@ void vertex() {
 	float s = length(MODEL_MATRIX[0].xyz);
 	v.xy += VERTEX.xy * s * (1.0 + 0.12 * sin(TIME * 31.0 + MODEL_MATRIX[3].x * 3.0));
 	c = COLOR.rgb;
+	c *= 0.35 + 0.65 * air_view(v.xyz, PROJECTION_MATRIX).a;
 	POSITION = PROJECTION_MATRIX * v;
 }
 void fragment() {

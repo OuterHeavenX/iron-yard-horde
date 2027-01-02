@@ -1,5 +1,5 @@
 """npz -> flat binaries that Tools/make_resources.gd turns into Godot meshes and animation textures."""
-import sys, os, json
+import sys, os, json, base64
 import numpy as np
 from PIL import Image
 def fit(im, most=1536):
@@ -43,9 +43,14 @@ for k in KINDS:
     pt = lambda bi, p: (np.einsum("fij,j->fi", R[:, bi], p) + T[:, bi]).astype("<f4")
     put("head", pt(hb, head_c)); put("body", pt(cbi, body_c))
     clips = {str(n): dict(row=int(i[0]), n=int(i[1]), dur=float(i[2]), loop=int(i[3]), speed=float(i[4]) * (1 if k == "harbinger" else s)) for n, i in zip(a["names"], a["info"])}
+    limbs = ""
+    if "lowerarm_l" in names and k != "survivor":          # where both ends of every forearm and shin are in each frame, in millimetres
+        ends = [(names.index(b), rest[names.index(q)]) for b in ("lowerarm_l", "lowerarm_r", "calf_l", "calf_r") for q in (b, b.replace("lowerarm", "hand").replace("calf", "foot"))]
+        limbs = base64.b64encode(np.stack([np.round(pt(bi, p_) * 1000).astype("<i2") for bi, p_ in ends], 1).tobytes()).decode()
     open(f"{DST}/{k}.bin", "wb").write(blob)
     index[k] = dict(parts=parts, lods=lods, bones=B, frames=F, clips=clips, height=float(top[:, 1].max()), head_radius=head_r, head_bone=names.index("head") if "head" in names else -1, bone_names=names,
-                    head_rest=[float(x) for x in rest[names.index("neck")]] if "neck" in names else [0, 0, 0])
+                    limbs=limbs, head_rest=[float(x) for x in rest[names.index("neck")]] if "neck" in names else [0, 0, 0],
+                    joints=[[*np.round(rest[names.index(b)], 3).tolist(), names.index(b)] for b in ("lowerarm_l", "lowerarm_r", "calf_l", "calf_r")] if "lowerarm_l" in names and k != "survivor" else [])      # where limbs come off
     for t in ("albedo", "nre"): fit(Image.open(f"{SRC}/{k}_{t}.png")).save(f"{ART}/{k}_{t}.png", optimize=True)
     print(k, lods, "bones", B, "frames", F, "height %.2f" % index[k]["height"], "head r %.2f" % head_r, len(blob) // 1024, "KB")
 json.dump(index, open(f"{DST}/creatures.json", "w"), indent=1)

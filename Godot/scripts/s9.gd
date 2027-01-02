@@ -863,6 +863,7 @@ func _round() -> void:
 		game.fx.hit_flesh(h.at, dir, f.kind.st.alien, h.head)
 		var boss: bool = Horde.BOSSES.has(f.who())
 		game.horde.hurt(f, dmg * (1.7 if h.head else 1.0) * (2.2 if h.core else 1.0) * (0.42 if boss else 1.0), "s9", h.head, dir, 3.0)
+		game.horde.maim(f, int(h.get("limb", -1)), dmg * 2.0, dir)
 		game.hud.hit_marker(h.head)
 		if not f.alive and randf() < 0.4 and float(f.kind.st.mass) < 5.0 and not f.gone:
 			game.horde.fling(f, dir * randf_range(5, 11) + Vector3.UP * randf_range(2, 5))

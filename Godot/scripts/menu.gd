@@ -184,7 +184,7 @@ func show_results() -> void:
 	var pr: Progress = game.progress
 	var v := _column("OVERRUN", 620)
 	var who: String = {"walker": "A walker", "runner": "A runner", "bloater": "A bloater", "brute": "A brute", "skitter": "A skitter", "screamer": "A screamer", "burrower": "A burrower", "harbinger": "The Harbinger", "stalker": "A stalker", "drifter": "A drifter", "matriarch": "The Matriarch", "colossus": "The Colossus",
-		"plasma": "Alien plasma", "blast": "An explosion", "meteor": "A meteor", "burn": "The fire", "arc": "Lightning", "slam": "A ground slam"}.get(r.by, str(r.by).capitalize())
+		"plasma": "Alien plasma", "blast": "An explosion", "meteor": "A meteor", "burn": "The fire", "arc": "Lightning", "slam": "A ground slam", "titan": "The Titan", "fire": "The fire"}.get(r.by, str(r.by).capitalize())
 	v.add_child(UI.label("%s got you on wave %d" % [who, game.wave], 28, UI.TEXT, UI.bold, HORIZONTAL_ALIGNMENT_CENTER))
 	var g := GridContainer.new()
 	g.columns = 2
@@ -218,7 +218,8 @@ func show_help(back: String) -> void:
 	_home = back
 	var v := _column("HOW IT WORKS", clampi(int(size.x - Settings.edges.x - Settings.edges.z) - 130, 720, 1220))
 	for s: Array in [["1", "Every wave is a different mission. The sign over the gate says which, and the marker shows where."], ["2", "Side jobs pay extra. Green pods hold ammo and health, glowing icons are power-ups. Elites and bosses drop special guns: walk over them."], ["3", "Rescue: stand in the green ring, then lead the survivors through any gate, all at once or group by group. If one falls, stand next to them."],
-			["4", "When the job is done, run. Everything left comes after you. Behind the shield you are safe, and the game saves itself."], ["5", "Scrap buys weapons, gear and buildings for your base: wall guns, medics, a gunsmith, a truck, a robot dog. Ability points buy skills."], ["6", "Kills in a row earn Deep Freeze, airstrikes, a helicopter and more. Dying ends the streak."]]:
+			["4", "When the job is done, run. Everything left comes after you. Behind the shield you are safe, and the game saves itself."], ["5", "Scrap buys weapons, gear and buildings for your base: wall guns, medics, a gunsmith, a truck, a robot dog. Ability points buy skills."], ["6", "Kills in a row earn Deep Freeze, airstrikes, a helicopter and more. Dying ends the streak."],
+			["7", "Run and tap CROUCH to slide them off their feet. Jump at a van or a container to climb it. Tap RELOAD again in the blue part of the ring to be done at once. KNIFE whoever is down."]]:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 16)
 		h.add_child(UI.label(s[0], 32, UI.AMBER, UI.head))
@@ -258,8 +259,10 @@ func show_settings(back: String) -> void:
 	g.add_theme_constant_override("h_separation", 36)
 	g.add_theme_constant_override("v_separation", 10)
 	v.add_child(g)
-	g.add_child(_choice("Graphics", ["Low", "Medium", "High", "Auto"], Settings.quality, func(i):
-		Settings.quality = i
+	# In the order people expect them; "automatic" kept its old number so that old settings still mean the same
+	var order := [0, 1, 2, 4, 3]
+	g.add_child(_choice("Graphics", ["Low", "Medium", "High", "Ultra", "Auto"], order.find(Settings.quality), func(i):
+		Settings.quality = order[i]
 		game.detail_changed()))
 	g.add_child(_slider("Field of view", 60, 96, 1, Settings.fov, func(x): Settings.fov = x))
 	g.add_child(_slider("Look speed", 0.3, 2.5, 0.05, Settings.look_sens, func(x): Settings.look_sens = x))
@@ -273,6 +276,7 @@ func show_settings(back: String) -> void:
 	g.add_child(_toggle("Fire by itself on target", Settings.auto_fire, func(x): Settings.auto_fire = x))
 	g.add_child(_toggle("Damage numbers", Settings.numbers, func(x): Settings.numbers = x))
 	g.add_child(_toggle("Hints", Settings.hints, func(x): Settings.hints = x))
+	g.add_child(_toggle("Slow motion on big moments", Settings.slowmo, func(x): Settings.slowmo = x))
 	g.add_child(_toggle("Invert look up and down", Settings.invert_y, func(x): Settings.invert_y = x))
 	if Settings.js("!!window.horde && horde.canFull()"):
 		g.add_child(_toggle("Full screen", bool(Settings.js("horde.isFull()")), func(x): Settings.js("horde.full(%s)" % ("true" if x else "false"))))

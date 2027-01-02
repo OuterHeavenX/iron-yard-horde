@@ -10,6 +10,7 @@ global uniform vec4 world_rect;
 global uniform float lamp_power;
 #include "ambient.gdshaderinc"
 #include "flash.gdshaderinc"
+#include "air.gdshaderinc"
 varying vec3 wp;
 varying vec3 lamps;
 varying float up;
@@ -46,4 +47,5 @@ void fragment() {
 	vec3 leaf = mix(a.rgb, vec3(dot(a.rgb, vec3(0.3, 0.5, 0.2))) * vec3(1.05, 0.98, 0.74), 0.45) * 0.52;
 	vec3 c = leaf * (lamps * (0.45 + 0.65 * up) + sun_tone * sunny * 0.55 * up + flashes(wp, vec3(0.0, 1.0, 0.0), CAMERA_POSITION_WORLD) * 0.9);
 	ALBEDO = c;
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

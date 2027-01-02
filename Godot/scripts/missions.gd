@@ -574,6 +574,8 @@ func clear() -> void:
 	_apply_twist(false)
 	twist = ""
 	game.things.clear()
+	game.blaze.clear()
+	game.titan.clear()
 	home([])
 
 
@@ -633,7 +635,7 @@ func _press(dt: float, k: float, share := 0.0, about := Vector3.INF) -> void:
 		return
 	_spawn_wait = randf_range(2.0, 3.6)
 	var h: Horde = game.horde
-	var want: float = float(game.plan.floor) * lerpf(0.55, 1.2, clampf(k, 0.0, 1.0)) * (0.62 if twist == "giants" else 1.0) * (0.5 if _budget <= 0 else 1.0)
+	var want: float = float(game.plan.floor) * lerpf(0.55, 1.2, clampf(k, 0.0, 1.0)) * (0.62 if twist == "giants" else 1.0) * (0.5 if _budget <= 0 else 1.0) * float(game.titan.room())
 	var room := int(minf(want, h.cap * 0.82)) - h.alive_count
 	if room <= 0:
 		return
@@ -1526,7 +1528,7 @@ func _defend(dt: float) -> void:
 	_spawn_wait -= dt
 	if _spawn_wait <= 0.0:
 		_spawn_wait = randf_range(1.5, 2.6)
-		var want := minf(float(game.plan.floor) * lerpf(0.75, 1.25, k), h.cap * 0.8)
+		var want := minf(float(game.plan.floor) * lerpf(0.75, 1.25, k), h.cap * 0.8) * float(game.titan.room())
 		var room := int(want) - h.alive_count
 		if room > 0:
 			if randf() < 0.45:
@@ -1620,6 +1622,10 @@ func _events(dt: float) -> void:
 		can.append("meteor")
 	if w >= 5 and id != "hunt" and game.horde.boss == null:
 		can.append("elite")
+	# The giant: once it has been seen, every few waves
+	if w >= 5 and next_event == "" and game.horde.boss == null and not game.titan.here() and not id in ["lockout", "rescue"] and not game.player.in_yard:
+		if w - int(game.progress.counts.get("titan_wave", -9)) >= 3 or not game.progress.counts.has("titan_wave"):
+			next_event = "titan"
 	can = can.filter(func(k): return k != _last_event or k == "pod" and id == "lockout")
 	event(can[randi() % can.size()] if next_event == "" else next_event)
 	next_event = ""
@@ -1629,6 +1635,9 @@ func event(what: String) -> void:
 	_last_event = what
 	var me: Vector3 = game.player.global_position
 	match what:
+		"titan":
+			if game.titan.come(not game.progress.counts.has("titan_wave") and game.wave < 9):
+				game.progress.counts["titan_wave"] = game.wave
 		"pod":
 			var p := _clear_spot(me, 20.0, 40.0, 1.2)
 			drop_pod(p)

@@ -8,6 +8,7 @@ uniform float dying = 0.0;         // 0..1
 uniform float phase = 0.0;
 #include "ambient.gdshaderinc"
 #include "flash.gdshaderinc"
+#include "air.gdshaderinc"
 global uniform sampler2D light_grid : filter_linear, repeat_disable;
 global uniform vec4 world_rect;
 global uniform float lamp_power;
@@ -58,4 +59,5 @@ void fragment() {
 	col += vec3(0.62, 0.16, 0.85) * rim * (0.10 + 0.22 * beat) * (1.0 - dead);
 	col = mix(col, vec3(1.0, 0.75, 1.0), hurt * 0.30);
 	ALBEDO = frosted(col, wp, n);
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

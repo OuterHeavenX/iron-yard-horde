@@ -175,7 +175,7 @@ func _tunnel(f: Horde.Foe, dt: float) -> void:
 		f.seen_at = f.pos
 		var near: bool = f.pos.distance_squared_to(goal) < 2200.0
 		if near:
-			fx.mark(f.pos, randf_range(0.8, 1.2), 5, Color(0.05, 0.045, 0.04, 0.85), 5.0)
+			fx.mark(f.pos, randf_range(0.8, 1.2), Fx.BURNT, Color(0.35, 0.32, 0.30, 0.85), 5.0)
 			for i in 2:
 				fx.part(Fx.DUST, f.pos + fx.rnd(0.5) * Vector3(1, 0, 1), Vector3(0, randf_range(0.8, 2.0), 0), Vector2(0.5, 1.7), 0.7, Color(0.40, 0.35, 0.30, 0.55))
 				fx.part(Fx.CHUNK, f.pos + Vector3(0, 0.1, 0), fx.rnd(1.6) + Vector3(0, randf_range(2.4, 4.4), 0), Vector2(0.13, 0.10), 0.7, Color(0.16, 0.14, 0.12, 1.0), false, Vector3(1, 0, 0))
@@ -450,7 +450,7 @@ func _plasma(at: Vector3, f: Horde.Foe) -> void:
 		fx.trail(f.head_pos(), at + Vector3(0, 0.4, 0), Color(1.0, 0.55, 0.2, 0.9), 0.30, 0.12)
 	fx.boom(at + Vector3(0, 0.5, 0), 3.4, Color(1.0, 0.45, 0.12), 0.35, 1.0)
 	fx.light(at + Vector3(0, 1, 0), Color(1.0, 0.5, 0.2), 5.0, 11.0, 0.35)
-	fx.mark(at, 2.2, 0, Color(0.03, 0.02, 0.02, 0.9), 9.0)
+	fx.mark(at, 2.2, Fx.BURNT, Color(0.25, 0.22, 0.20, 0.95), 9.0)
 	game.sfx.play_at("plasma_hit", at, 4.0)
 	_burn_here(at, 2.7, 17.0 * f.damage, "harbinger")
 
@@ -509,7 +509,7 @@ func _beam(f: Horde.Foe, dt: float, pl: Player) -> void:
 	f.cool -= dt
 	if f.cool <= 0.0:
 		f.cool = 0.13
-		fx.mark(end, 1.1, 0, Color(0.03, 0.02, 0.02, 0.95), 8.0)
+		fx.mark(end, 1.1, Fx.BURNT, Color(0.22, 0.20, 0.19, 0.95), 8.0)
 		fx.part(Fx.FIRE_B, end, Vector3(randf_range(-1, 1), 2.2, randf_range(-1, 1)), Vector2(0.8, 1.7), 0.5, Color(1.0, 0.6, 0.25, 0.9), true)
 		fx.sparkle(end, Color(1.0, 0.75, 0.35), 3, 5.0)
 		_burn_here(end, 1.7, 6.2 * f.damage, "harbinger")

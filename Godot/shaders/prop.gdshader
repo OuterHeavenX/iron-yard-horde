@@ -9,6 +9,7 @@ uniform float hologram = 0.0;
 uniform float dim = 1.0;              // darker paint for the biggest things, which fill the screen
 #include "ambient.gdshaderinc"
 #include "flash.gdshaderinc"
+#include "air.gdshaderinc"
 global uniform sampler2D light_grid : filter_linear, repeat_disable;
 global uniform vec4 world_rect;
 global uniform float lamp_power;
@@ -51,4 +52,5 @@ void fragment() {
 		col = mix(col, vec3(0.25, 0.85, 1.0) * (0.3 + s * 0.5), hologram);
 	}
 	ALBEDO = col;
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

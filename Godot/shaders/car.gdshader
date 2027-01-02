@@ -7,6 +7,7 @@ uniform sampler2DArray albedo_arr : source_color, filter_linear_mipmap_anisotrop
 uniform sampler2DArray nre_arr : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float page = 31.0;
 uniform float mirrors = 1.0;
+uniform float rusty = 0.0;              // 1: a burnt-out shell
 uniform float cut = 0.0;                // 1: lettering, where the page's alpha is what to keep
 global uniform sampler2D light_grid : filter_linear, repeat_disable;
 global uniform vec4 world_rect;
@@ -14,6 +15,7 @@ global uniform float lamp_power;
 #include "ambient.gdshaderinc"
 #include "flash.gdshaderinc"
 #include "street.gdshaderinc"
+#include "air.gdshaderinc"
 varying vec3 wp;
 varying vec3 wn;
 varying vec3 wt;
@@ -41,6 +43,7 @@ void fragment() {
 		q = vec4(0.5, 0.5, 0.5, 0.0);
 	}
 	vec3 base = a.rgb * mix(vec3(1.0), lacquer * 0.84, a.a);
+	if (rusty > 0.5) base = mix(vec3(dot(base, vec3(0.35, 0.45, 0.20))), base, 0.38) * vec3(0.62, 0.60, 0.60);       // soot over rust
 	vec2 d = (q.rg - 0.5) * 2.4;
 	vec3 n = normalize(wt * d.x + wb * d.y + wn);
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wp);
@@ -79,4 +82,5 @@ void fragment() {
 	col += tr * (f0 * 2.0 + 0.05) * pow(ndv, 4.0 + 90.0 * shine) * shine * 2.6;
 	col = mix(col, col * vec3(0.10, 0.09, 0.085), burnt);
 	ALBEDO = frosted(col, wp, n);
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

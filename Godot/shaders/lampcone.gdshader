@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+#include "air.gdshaderinc"
 // Light caught in the damp air under a street lamp. A flat picture that turns to face you
 varying vec3 c;
 void vertex() {
@@ -11,7 +12,9 @@ void vertex() {
 	float v = 0.5 - VERTEX.y;
 	vec3 w = at + r * VERTEX.x * 6.4 + vec3(0.0, -v * 5.1, 0.0);
 	c = COLOR.rgb * (1.0 - smoothstep(70.0, 130.0, d)) * smoothstep(3.0, 9.0, d);
-	POSITION = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(w, 1.0));
+	vec4 e = VIEW_MATRIX * vec4(w, 1.0);
+	c *= air_view(e.xyz, PROJECTION_MATRIX).a;
+	POSITION = PROJECTION_MATRIX * e;
 }
 void fragment() {
 	float v = UV.y;

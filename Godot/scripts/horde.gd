@@ -13,7 +13,8 @@ const O8 := [Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1), Vector2i(-1, 1), Ve
 const FLOW_R := 40              # the exact way to the player is known this many metres around them
 const FLOW_W := FLOW_R * 2 + 1
 
-enum {SPAWN, MOVE, ATTACK, SHOOT, HIT, CLIMBING, ROAR, DYING, LEAP, SCREAM, UNDER, RISE, DIVE, AIR}
+enum {SPAWN, MOVE, ATTACK, SHOOT, HIT, CLIMBING, ROAR, DYING, LEAP, SCREAM, UNDER, RISE, DIVE, AIR, TRIP, DOWN, GETUP}
+enum {ARM_L, ARM_R, LEG_L, LEG_R}      # what can be shot off: forearms and shins
 
 ## hp, damage: before wave scaling. reach: metres. every: seconds between attacks. mass: resists knockback.
 const STATS := {
@@ -36,6 +37,7 @@ const BOSSES := {
 	"matriarch": ["THE MATRIARCH", UI.VIOLET, "SHOOT THE GLOWING HEART"],
 	"colossus": ["THE COLOSSUS", UI.RED, "AIM FOR THE HEAD. STAY OUT OF THE RINGS"],
 	"harbinger": ["THE HARBINGER", UI.AMBER, "SHOOT IT DOWN, THEN GO FOR THE FURNACE"],
+	"titan": ["THE TITAN", UI.RED, "THE HEAD IS THE WEAK SPOT. MIND ITS FEET"],
 }
 const GLOWS := {"burrower": Color(0.45, 1.0, 0.20), "harbinger": Color(1.0, 0.50, 0.14), "screamer": Color(0.75, 0.95, 1.0)}
 const MOST := {"matriarch": 2, "harbinger": 2, "survivor": 28, "burrower": 14, "screamer": 16}
@@ -61,8 +63,38 @@ class Kind:
 	var meshes: Array[MultiMesh] = []
 	var nodes: Array[MultiMeshInstance3D] = []
 	var count := [0, 0, 0]
+	var shade: MultiMesh              # the same bodies again, as shadows on the street
+	var shade_node: MultiMeshInstance3D
+	var shades := 0
 	var gait_walk: Clip
 	var gait_run: Clip
+	var limbs := PackedInt32Array()   # both ends of both forearms and both shins in every frame, in millimetres
+	var crawls := false
+
+	## One end of a limb, seen from the body's own place. part: 0 to 7, elbow hand elbow hand knee foot knee foot
+	func limb(row: int, part: int) -> Vector3:
+		var i := (row * 8 + part) * 3
+		return Vector3(limbs[i], limbs[i + 1], limbs[i + 2]) * 0.001
+
+
+## A piece of somebody, on its way through the air
+class Piece:
+	var kind: Kind
+	var flags := 0.0
+	var row := 0.0
+	var tint := Color.WHITE
+	var size := 1.0
+	var from := Transform3D.IDENTITY  # where the body stood when it came off
+	var middle := Vector3.ZERO        # the middle of the piece then
+	var pos := Vector3.ZERO           # and now
+	var vel := Vector3.ZERO
+	var turn := Basis.IDENTITY
+	var axis := Vector3.RIGHT
+	var spin := 0.0
+	var t := 0.0
+	var hits := 0
+	var still := false
+	var alien := false
 
 
 class Foe:
@@ -128,6 +160,7 @@ class Foe:
 	var elite := ""                   # marked: what is special about it (see Missions.AFFIX)
 	var title := ""
 	var big := false                  # the Colossus
+	var titan := false                # as tall as the houses (titan.gd)
 	var loot := false                 # carries a bag and runs from you
 	var leap_from := Vector3.ZERO
 	var leap_to := Vector3.ZERO
@@ -144,9 +177,15 @@ class Foe:
 	var angle := 0.0
 	var side := 1.0
 	var quarter := 3
+	# what is left of it
+	var lost := 0                     # a bit for each limb that is gone
+	var limb_hurt := [0.0, 0.0, 0.0, 0.0]
+	var crawl := false
+	var down := 0.0                   # seconds on its back
+	var drip := 0.0
 
 	func who() -> String:
-		return "colossus" if big else name
+		return "titan" if titan else ("colossus" if big else name)
 
 	func play(c: Clip, blend := 0.16) -> void:
 		if c == clip and c.loop:
@@ -169,6 +208,9 @@ class Foe:
 	func done() -> bool:
 		return frame >= float(clip.n) - 1.0
 
+	func state_was_low() -> bool:
+		return was not in [TRIP, SPAWN] or frame > clip.n * 0.5
+
 	func head_pos() -> Vector3:
 		return pos + kind.head[int(row_now())].rotated(Vector3.UP, yaw) * size
 
@@ -188,10 +230,12 @@ var corpse_cap := 34
 var lod_near := 13.0
 var lod_far := 38.0
 var shadow_lods := 1
+var lamp_shadows := true        # street lamps and explosions throw the horde's shadows
 var hp_scale := 1.0
 var damage_scale := 1.0
 var swing_rate := 2.0             # how many blows a second the crowd may start at you, all together
 var _swings := 2.0
+var pieces: Array[Piece] = []
 var freeze := 0.0               # the shield pulse holds everything still
 var cold := 0.0                 # Deep Freeze: seconds left, and where
 var cold_at := Vector3.ZERO
@@ -270,6 +314,23 @@ func setup(p_game: Node, p_world: World, told := Callable()) -> void:
 			m.set_shader_parameter("nre_tex", load("res://assets/horde/%s_nre.png" % n))
 			m.set_shader_parameter("head_bone", float(d.head_bone))
 			m.set_shader_parameter("neck", Vector3(d.neck[0], d.neck[1], d.neck[2]))
+			m.set_shader_parameter("noise", load("res://assets/world/noise.png"))
+			m.set_shader_parameter("flesh", 0.0 if k.st.alien else 1.0)
+			if k.st.alien:
+				var g: Color = GLOWS.get(n, Color(0.62, 0.22, 1.0))
+				m.set_shader_parameter("blood", Color(g.r * 0.8, g.g * 0.8, g.b * 0.8))
+				m.set_shader_parameter("blood_glow", 0.55)
+			if d.has("joints"):
+				var limbs := PackedVector4Array()
+				for j: Array in d.joints:
+					limbs.append(Vector4(j[0], j[1], j[2], j[3]))
+				m.set_shader_parameter("limb_at", limbs)
+				if k.limbs.is_empty():
+					var raw := Marshalls.base64_to_raw(d.limbs)
+					k.limbs.resize(raw.size() / 2)
+					for q in k.limbs.size():
+						k.limbs[q] = raw.decode_s16(q * 2)
+					k.crawls = k.clips.has("crawl")
 			if n == "survivor":
 				m.set_shader_parameter("glow_power", 0.30)       # a safety vest, not a lamp
 				m.set_shader_parameter("paint", 0.50)
@@ -288,6 +349,23 @@ func setup(p_game: Node, p_world: World, told := Callable()) -> void:
 			add_child(mi)
 			k.meshes.append(mm)
 			k.nodes.append(mi)
+		var dark := ShaderMaterial.new()
+		dark.shader = load("res://shaders/shade.gdshader")
+		dark.render_priority = -80
+		dark.set_shader_parameter("bones", load("res://assets/horde/%s_anim.res" % n))
+		dark.set_shader_parameter("lamp_cells", load("res://assets/world/lamp_cells.png"))
+		k.shade = MultiMesh.new()
+		k.shade.transform_format = MultiMesh.TRANSFORM_3D
+		k.shade.use_custom_data = true
+		k.shade.mesh = load("res://assets/horde/%s_lod2.res" % n)
+		k.shade.instance_count = MOST.get(n, 32)
+		k.shade.visible_instance_count = 0
+		k.shade_node = MultiMeshInstance3D.new()
+		k.shade_node.multimesh = k.shade
+		k.shade_node.material_override = dark
+		k.shade_node.custom_aabb = AABB(Vector3(-256, -20, -256), Vector3(512, 90, 512))
+		k.shade_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(k.shade_node)
 		kinds[n] = k
 		if told.is_valid():
 			await told.call(float(i + 1) / KINDS.size())
@@ -339,11 +417,12 @@ func _overlay(mm: MultiMesh, shader: String) -> void:
 
 func apply_quality() -> void:
 	var q: int = Settings.level()
-	cap = [70, 105, 150][q]
-	corpse_cap = [16, 30, 48][q]
-	lod_near = [8.0, 13.0, 18.0][q]
-	lod_far = [24.0, 36.0, 52.0][q]
-	shadow_lods = [0, 1, 2][q]
+	cap = [70, 105, 150, 160][q]
+	corpse_cap = [16, 30, 48, 70][q]
+	lod_near = [8.0, 13.0, 18.0, 24.0][q]
+	lod_far = [24.0, 36.0, 52.0, 68.0][q]
+	shadow_lods = [0, 1, 2, 3][q]
+	lamp_shadows = q >= 2
 	for n: String in kinds:
 		for lod in 3:
 			kinds[n].nodes[lod].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if lod < shadow_lods else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -451,7 +530,7 @@ func hear(at: Vector3) -> void:
 ## Whoever has fallen far behind is sent round to meet you again somewhere else.
 func recycle(at: Vector3, r: float) -> void:
 	for f in foes:
-		if f.alive and f != boss and f.elite == "" and not f.loot and f.pos.distance_squared_to(at) > r * r:
+		if f.alive and f != boss and f.elite == "" and not f.loot and not f.titan and f.pos.distance_squared_to(at) > r * r:
 			vanish(f)
 
 
@@ -461,6 +540,7 @@ func clear() -> void:
 	foes.clear()
 	friends.clear()
 	bolts.clear()
+	pieces.clear()
 	alive_count = 0
 	boss = null
 	freeze = 0.0
@@ -505,7 +585,7 @@ func update(dt: float) -> void:
 				skip = 3
 			elif d2 > 64.0:
 				skip = 2
-			if f == boss:
+			if f == boss or f.titan:
 				skip = 1
 			if skip == 1 or (_tick + f.id) % skip == 0:
 				_think(f, f.due, sqrt(d2))
@@ -519,10 +599,14 @@ func update(dt: float) -> void:
 		i -= 1
 	brood.tick(dt)
 	_move_bolts(dt)
+	_fly_pieces(dt)
 	_draw_all(dt)
 
 
 func _think(f: Foe, dt: float, dist: float) -> void:
+	if f.titan:
+		game.titan.act(f, dt)
+		return
 	var st := f.kind.st
 	f.t += dt
 	f.above += dt
@@ -532,6 +616,10 @@ func _think(f: Foe, dt: float, dist: float) -> void:
 	if f.burn > 0.0:
 		f.burn -= dt
 		hurt(f, f.burn_dps * dt, "burn", false, Vector3.ZERO, 0.0)
+		if not f.alive:
+			return
+	if f.crawl:
+		_drag(f, dt)
 		if not f.alive:
 			return
 	var slow := 1.0
@@ -589,6 +677,14 @@ func _think(f: Foe, dt: float, dist: float) -> void:
 				_walk(f)
 		LEAP:
 			_in_the_air(f)
+		TRIP, GETUP:
+			if f.done():
+				_walk(f)
+		DOWN:
+			if f.t > f.down:
+				f.state = GETUP
+				f.t = 0.0
+				f.play(f.kind.clips.getup, 0.12)
 		SCREAM, UNDER, RISE, DIVE, AIR:
 			brood.act(f, dt * slow, dist)
 		CLIMBING:
@@ -643,8 +739,10 @@ func _walk(f: Foe) -> void:
 	f.t = 0.0
 	var run: bool = f.kind.st.gait == "run" or f.speed > 3.0
 	var c: Clip = f.kind.gait_run if run else f.kind.gait_walk
+	if f.crawl:
+		c = f.kind.clips.crawl
 	f.play(c)
-	f.speed_mul = clampf(f.speed / (c.speed * f.size), 0.6, 1.7) if c.speed > 0.0 else 1.0
+	f.speed_mul = clampf(f.speed / (c.speed * f.size), 0.6, 1.7 if not f.crawl else 2.3) if c.speed > 0.0 else 1.0
 
 
 func _turn(f: Foe, at: Vector3, k: float) -> void:
@@ -738,7 +836,10 @@ func _steer(f: Foe, dt: float, dist: float) -> void:
 		f.struck = false
 		f.cool = float(st.every) * _rng.randf_range(0.85, 1.25)
 		var two: bool = f.kind.clips.has("attack2") and _rng.randf() < 0.5 and f.name != "brute"
-		f.play(f.kind.clips.attack2 if two else f.kind.clips.attack, 0.1)
+		if f.crawl:
+			f.play(f.kind.clips.crawl_attack, 0.1)
+		else:
+			f.play(f.kind.clips.attack2 if two else f.kind.clips.attack, 0.1)
 		if dist < 25.0:
 			game.voice(f, "attack")
 		return
@@ -962,6 +1063,8 @@ func _step(f: Foe, x: float, z: float) -> bool:
 		var h := hgt.decode_s16((j * 512 + i) * 2) * 0.01
 		var up := h - f.pos.y
 		if up > CLIMB * (2.2 if f.name == "matriarch" else 1.0):
+			return false
+		if up > 0.8 and f.crawl:
 			return false
 		if up > 0.8:
 			if f.name == "matriarch" or f.name == "brute":
@@ -1304,7 +1407,7 @@ func _sees_player(f: Foe) -> bool:
 
 func _strike(f: Foe) -> void:
 	var st := f.kind.st
-	var dmg: float = st.damage * f.damage
+	var dmg: float = st.damage * f.damage * [1.0, 0.72, 0.45][(f.lost & 1) + (f.lost >> 1 & 1)]
 	if f.name == "brute" or (f.name == "matriarch" and f.clip == f.kind.clips.attack):
 		# Ground slam
 		var r := (4.4 if not f.big else 8.0) if f.name == "brute" else 8.5
@@ -1387,7 +1490,7 @@ func ray(from: Vector3, dir: Vector3, length: float, most := 1, fat := 0.0, amon
 		var to := f.pos - from
 		to.y += f.kind.height * f.size * 0.5
 		var along := to.dot(dir)
-		var bound := f.kind.height * 0.75 + fat
+		var bound := f.kind.height * 0.75 * maxf(1.0, f.size) + fat          # (a Colossus keeps its head a long way up)
 		if along < -bound or along > length + bound:
 			continue
 		if to.length_squared() - along * along > bound * bound:
@@ -1423,10 +1526,28 @@ func ray(from: Vector3, dir: Vector3, length: float, most := 1, fat := 0.0, amon
 		var body := f.body_pos()
 		var br: float = f.kind.st.radius * 0.92 * f.size + fat
 		var d := _ray_capsule(from, dir, body, head, br)
+		var limb := -1
+		if not f.kind.limbs.is_empty() and along < 70.0:
+			# A forearm or a shin in the way? Arms in front of the chest do not stop a bullet: it goes on into the chest
+			var row := int(f.row_now())
+			var turned := Basis(Vector3.UP, f.yaw) * f.size
+			var least := length
+			for i in 4:
+				if f.lost & (1 << i) or i < 2 and d >= 0.0:
+					continue
+				var ld := _ray_capsule(from, dir, f.pos + turned * f.kind.limb(row, i * 2), f.pos + turned * f.kind.limb(row, i * 2 + 1), (0.085 if i < 2 else 0.115) * f.size + fat)
+				if ld >= 0.0 and ld < least:
+					least = ld
+					limb = i
+			if limb >= 0:
+				d = least
 		if d < 0.0 and not f.kind.st.has("fly"):
-			d = _ray_capsule(from, dir, f.pos + Vector3(0, br * 0.6, 0), body, br * 0.85)
+			if f.crawl or f.state == DOWN:
+				d = _ray_capsule(from, dir, f.pos + Vector3(0, 0.2, 0), body, br * 0.7)
+			else:
+				d = _ray_capsule(from, dir, f.pos + Vector3(0, br * 0.6, 0), body, br * 0.85)
 		if d >= 0.0 and d < length:
-			out.append({"foe": f, "dist": d, "head": false, "core": false, "at": from + dir * d})
+			out.append({"foe": f, "dist": d, "head": false, "core": false, "limb": limb, "at": from + dir * d})
 	if out.size() > 1:
 		out.sort_custom(func(a, b): return a.dist < b.dist)
 	if out.size() > most:
@@ -1498,8 +1619,9 @@ func around(p: Vector3, r: float) -> Array[Foe]:
 	var out: Array[Foe] = []
 	for f in foes:
 		if f.alive and not f.under:
-			var c := f.pos + Vector3(0, f.kind.height * 0.45, 0)
-			if c.distance_squared_to(p) < (r + f.kind.st.radius) * (r + f.kind.st.radius):
+			var c := f.pos + Vector3(0, f.kind.height * 0.45 * f.size, 0)
+			var far: float = r + f.kind.st.radius * maxf(1.0, f.size)
+			if c.distance_squared_to(p) < far * far:
 				out.append(f)
 	return out
 
@@ -1540,7 +1662,7 @@ func hurt(f: Foe, amount: float, cause: String, head: bool, dir: Vector3, knock 
 		var p := Vector3(dir.x, 0, dir.z) * knock * 1.6 / mass
 		f.push += p
 	# Stagger: heavy hits interrupt an attack
-	if f.state not in [HIT, CLIMBING, SPAWN, LEAP, UNDER, RISE, DIVE, AIR] and f != boss:
+	if f.state not in [HIT, CLIMBING, SPAWN, LEAP, UNDER, RISE, DIVE, AIR, TRIP, DOWN, GETUP] and f != boss and not f.crawl and not f.titan:
 		var share := amount / (f.max_hp * (1.0 if mass < 3.0 else 0.35))
 		if share > 0.34 or _rng.randf() < share * 0.9 or f.state == SCREAM and (head or share > 0.12):
 			f.state = HIT
@@ -1572,16 +1694,145 @@ func _kill(f: Foe, cause: String, head: bool, dir: Vector3, amount: float) -> vo
 		f.flash = 0.0
 		died.emit(f, cause, head)
 		return
-	f.play(c.death2 if c.has("death2") and back else c.death, 0.08)
-	f.rate *= _rng.randf_range(0.95, 1.35)
+	if f.crawl and f.state_was_low():
+		f.play(c.crawl_death, 0.1)
+	elif f.was == DOWN:
+		f.play(c.death, 0.1)
+		f.frame = float(f.clip.n) - 1.02
+	else:
+		f.play(c.death2 if c.has("death2") and back else c.death, 0.08)
+	f.rate *= _rng.randf_range(0.95, 1.35) if not f.titan else Titan.PACE * 1.1
 	f.push += Vector3(dir.x, 0, dir.z) * clampf(amount / 40.0, 0.6, 5.0) / maxf(1.0, float(f.kind.st.mass))
-	if cause in ["blast", "streak", "s9"] and f.kind.st.mass < 3.0 and f.elite == "":
+	if cause in ["blast", "streak", "s9", "crush"] and f.kind.st.mass < 3.0 and f.elite == "":
 		if _rng.randf() < 0.42:
 			f.gone = true
 			game.fx.gib(f.body_pos(), f.kind.st.alien, 1.0)
 		else:
+			for i in 4:
+				if _rng.randf() < 0.34:
+					sever(f, i, Vector3(dir.x, 0.5, dir.z) * 1.6)
 			fling(f, Vector3(dir.x, 0, dir.z) * _rng.randf_range(4.5, 8.5) + Vector3.UP * _rng.randf_range(4.5, 8.0))
 	died.emit(f, cause, head)
+
+
+# ---------------------------------------------------------------- limbs
+
+func _can_lose(f: Foe) -> bool:
+	return not f.kind.limbs.is_empty() and not f.gone and not f.gold and f.ice <= 0.0 and not f.big and not f.titan and (not f.alive or f.kind.crawls and f.elite != "armoured")
+
+
+## A hit on a forearm or a shin. Enough of that and it comes off.
+func maim(f: Foe, i: int, dmg: float, dir: Vector3) -> bool:
+	if i < 0 or f.lost & (1 << i) or not _can_lose(f):
+		return false
+	f.limb_hurt[i] += dmg
+	if f.alive and f.limb_hurt[i] < f.max_hp * (0.30 if i < LEG_L else 0.36):
+		return false
+	sever(f, i, dir)
+	return true
+
+
+func sever(f: Foe, i: int, dir: Vector3) -> void:
+	if f.lost & (1 << i) or not _can_lose(f):
+		return
+	f.lost |= 1 << i
+	var turned := Basis(Vector3.UP, f.yaw) * f.size
+	var row := f.row_now()
+	var top := f.pos + turned * f.kind.limb(int(row), i * 2)
+	var end := f.pos + turned * f.kind.limb(int(row), i * 2 + 1)
+	var p := Piece.new()
+	p.kind = f.kind
+	p.flags = 256.0 + float(16 << i)
+	p.row = row
+	p.tint = f.tint
+	p.size = f.size
+	p.from = Transform3D(turned, f.pos)
+	p.middle = top.lerp(end, 0.55)
+	p.pos = p.middle
+	p.vel = Vector3(dir.x, 0, dir.z).normalized() * _rng.randf_range(1.5, 4.5) * maxf(0.6, dir.length()) + Vector3(_rng.randf_range(-1.2, 1.2), _rng.randf_range(2.4, 5.2), _rng.randf_range(-1.2, 1.2))
+	p.axis = (end - top).cross(p.vel).normalized() if (end - top).cross(p.vel).length() > 0.05 else Vector3.RIGHT
+	p.spin = _rng.randf_range(7.0, 16.0)
+	p.alien = f.kind.st.alien
+	if pieces.size() >= 26:
+		pieces.pop_front()
+	pieces.append(p)
+	game.fx.stump(top, p.vel * 0.5, p.alien)
+	if f.pos.distance_squared_to(game.player.global_position) < 1600.0:
+		game.sfx.play_at("headshot", top, 1.0, 0.12, 0.72)
+	if i >= LEG_L and f.alive and not f.crawl:
+		_fall(f)
+
+
+## A leg less: it goes down, and comes on along the ground.
+func _fall(f: Foe) -> void:
+	f.crawl = true
+	f.hunts_relay = false
+	f.speed = clampf(f.speed * 0.45, 0.95, 1.9)
+	f.cool = maxf(f.cool, 0.7)
+	if f.state in [DOWN, CLIMBING, LEAP, AIR]:
+		if f.state == CLIMBING:
+			f.pos.y = world.height(f.pos.x, f.pos.z)
+		_walk(f)
+		return
+	f.state = TRIP
+	f.t = 0.0
+	f.play(f.kind.clips.trip, 0.06)
+
+
+## Crawlers leave a trail, and do not last for ever.
+func _drag(f: Foe, dt: float) -> void:
+	f.hp -= f.max_hp * 0.028 * dt
+	if f.hp <= 0.0:
+		_kill(f, "burn" if f.burn > 0.0 else "gun", false, Vector3.ZERO, 0.0)
+		return
+	f.drip -= dt
+	if f.drip <= 0.0 and f.state == MOVE:
+		f.drip = 0.75 / maxf(0.6, f.speed)
+		if f.pos.distance_squared_to(game.player.global_position) < 700.0:
+			game.fx.smear(f.pos - Vector3(sin(f.yaw), 0, cos(f.yaw)) * 0.9 * f.size, f.yaw, f.kind.st.alien)
+
+
+## Off its feet and onto its back: a kick, a slide, a shove.
+func knock_down(f: Foe, dir: Vector3, seconds: float) -> bool:
+	if not f.alive or f.crawl or not f.kind.crawls or f.big or f.ice > 0.0 or f.state in [SPAWN, DOWN, CLIMBING, LEAP]:
+		return false
+	f.push += Vector3(dir.x, 0, dir.z) * 5.0 / maxf(1.0, float(f.kind.st.mass))
+	f.yaw = atan2(-dir.x, -dir.z)
+	f.state = DOWN
+	f.t = 0.0
+	f.down = seconds + 0.5
+	f.play(f.kind.clips.death, 0.05)
+	f.rate *= 1.7
+	return true
+
+
+func _fly_pieces(dt: float) -> void:
+	for i in range(pieces.size() - 1, -1, -1):
+		var p := pieces[i]
+		p.t += dt
+		if p.t > 11.0:
+			pieces.remove_at(i)
+			continue
+		if p.still:
+			continue
+		p.vel.y -= 14.0 * dt
+		p.pos += p.vel * dt
+		p.turn = Basis(p.axis, p.spin * dt) * p.turn
+		var g := world.height(p.pos.x, p.pos.z) + 0.07
+		if p.pos.y < g:
+			if p.pos.y < g - 0.9:          # inside something: stop where it is
+				p.vel = Vector3(0, p.vel.y, 0)
+				g = world.ground(p.pos.x, p.pos.z) + 0.07
+				if p.pos.y > g:
+					continue
+			p.pos.y = g
+			p.hits += 1
+			if p.hits == 1 and p.pos.distance_squared_to(game.player.global_position) < 900.0:
+				game.fx.bleed(p.pos, p.alien, 0.45)
+			if p.hits > 3 or p.vel.length_squared() < 1.2:
+				p.still = true
+			p.vel = Vector3(p.vel.x * 0.55, -p.vel.y * 0.32, p.vel.z * 0.55)
+			p.spin *= 0.45
 
 
 ## Sends a body flying, head over heels.
@@ -1684,6 +1935,7 @@ func _draw_all(dt: float) -> void:
 		k.count[0] = 0
 		k.count[1] = 0
 		k.count[2] = 0
+		k.shades = 0
 	var near2 := lod_near * lod_near
 	var far2 := lod_far * lod_far
 	var blobs := 0
@@ -1692,7 +1944,7 @@ func _draw_all(dt: float) -> void:
 			continue
 		var d := f.pos - cp
 		var ahead := d.dot(fw)
-		var pad := f.kind.height * 1.2
+		var pad := f.kind.height * 1.2 * maxf(1.0, f.size)
 		if ahead < -pad - 1.0:
 			continue
 		var side := absf(d.dot(rt))
@@ -1701,7 +1953,9 @@ func _draw_all(dt: float) -> void:
 		var d2 := d.length_squared()
 		var k := f.kind
 		var lod := 0
-		if BOSSES.has(f.name):
+		if f.titan:
+			lod = 0 if d2 < 22000.0 else 1
+		elif BOSSES.has(f.name):
 			lod = 0 if d2 < 1600.0 else (1 if d2 < 8100.0 else 2)
 		elif d2 > far2:
 			lod = 2
@@ -1725,14 +1979,33 @@ func _draw_all(dt: float) -> void:
 			hue = Color(0.35, 0.75, 1.0)
 		elif f.angry > 0.0:
 			hue = hue.lerp(Color(1.0, 0.28, 0.20), 0.55)
-		hue.a = f.dissolve
+		# Above nought: how far it has burnt away. Below: how badly it is shot up
+		hue.a = f.dissolve if f.dissolve > 0.0 else -clampf(1.0 - f.hp / f.max_hp, 0.0, 1.0)
 		mm.set_instance_color(i, hue)
-		mm.set_instance_custom_data(i, Color(f.row_now(), f.old_row, f.mixing, (8.0 if f.gold else 0.0) + (1.0 if f.headless else 0.0) + (2.0 if f.ice > 0.0 else 0.0) + (4.0 if (f.elite != "" or f.loot) and f.alive else 0.0) + minf(0.95, f.flash)))
+		mm.set_instance_custom_data(i, Color(f.row_now(), f.old_row, f.mixing, (8.0 if f.gold else 0.0) + (1.0 if f.headless else 0.0) + (2.0 if f.ice > 0.0 else 0.0) + (4.0 if (f.elite != "" or f.loot or f.titan) and f.alive else 0.0) + 16.0 * f.lost + minf(0.95, f.flash)))
+		if lamp_shadows and d2 < 1100.0 and k.shades < k.shade.instance_count:
+			k.shade.set_instance_transform(k.shades, Transform3D(b, o))
+			k.shade.set_instance_custom_data(k.shades, Color(f.row_now(), 0.0, 0.0, 0.0))
+			k.shades += 1
 		if lod >= shadow_lods and blobs < 260 and d2 < 6400.0 and f.alive:
 			var wide: float = f.kind.st.radius * 3.6
 			var gy := world.height(f.pos.x, f.pos.z) if k.st.has("fly") else f.pos.y
 			_blob_mm.set_instance_transform(blobs, Transform3D(Basis.from_scale(Vector3(wide, 1.0, wide)), Vector3(f.pos.x, gy + 0.05, f.pos.z)))
 			blobs += 1
+	for p in pieces:
+		var d := p.pos - cp
+		if d.dot(fw) < -0.5 or d.length_squared() > 2500.0:
+			continue
+		var lod := 1 if d.length_squared() < 90.0 else 2
+		var k := p.kind
+		var i: int = k.count[lod]
+		if i >= k.meshes[lod].instance_count:
+			continue
+		k.count[lod] = i + 1
+		# The body stays where it was in thought; only this much of it is drawn, turned about its own middle
+		k.meshes[lod].set_instance_transform(i, Transform3D(p.turn * p.from.basis, p.pos + p.turn * (p.from.origin - p.middle)))
+		k.meshes[lod].set_instance_color(i, Color(p.tint, clampf((p.t - 10.0), 0.0, 1.0)))
+		k.meshes[lod].set_instance_custom_data(i, Color(p.row, p.row, 0.0, p.flags))
 	for n: String in kinds:
 		var k: Kind = kinds[n]
 		for lod in 3:
@@ -1740,6 +2013,9 @@ func _draw_all(dt: float) -> void:
 			if mm.visible_instance_count != k.count[lod]:
 				mm.visible_instance_count = k.count[lod]
 			k.nodes[lod].visible = k.count[lod] > 0
+		if k.shade.visible_instance_count != k.shades:
+			k.shade.visible_instance_count = k.shades
+		k.shade_node.visible = k.shades > 0
 	_blob_mm.visible_instance_count = blobs
 	for i in bolts.size():
 		var q := bolts[i]

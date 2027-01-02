@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_back, depth_draw_never, shadows_disabled;
+#include "air.gdshaderinc"
 // A building that is not there yet: the plan of it in blue light, and the line that builds it going up.
 uniform vec4 tint : source_color = vec4(0.14, 0.66, 1.0, 1.0);
 uniform float strength = 1.0;
@@ -22,4 +23,5 @@ void fragment() {
 	float line = exp(-abs(wp.y - top) * 9.0) * step(top, 90.0);
 	ALBEDO = tint.rgb * (1.15 + rim * 0.9 + sweep * 0.8 + line * 2.0);
 	ALPHA = clamp(k + line * 1.2, 0.0, 0.92);
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

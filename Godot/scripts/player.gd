@@ -12,6 +12,7 @@ const CROUCH_EYE := 1.05
 const MOUSE_SENS := 0.0022
 const TOUCH_SENS := 0.0058
 const STAB_TIME := 0.46
+const SWEET := 0.15                 # how much of a reload the quick spot is
 const TOSS_TIME := 0.62
 
 var game: Node
@@ -73,6 +74,18 @@ var ads := 0.0
 var aiming := false
 var ads_toggled := false
 var crouching := false
+var climb_left := 0.0               # pulling yourself up onto something
+var climb_time := 1.0
+var climb_from := Vector3.ZERO
+var climb_to := Vector3.ZERO
+var _grab_wait := 0.0
+var quick_at := 0.5                 # the moment in this reload when a second tap finishes it
+var quick_done := false
+var rush := false                   # it worked: the hands fly
+var _reloads := 0
+var hot := 0                        # rounds left that hit harder for it
+var lunge := Vector3.ZERO           # the knife pulls you along
+var lunge_left := 0.0
 var crouch := 0.0
 var slide := 0.0
 var slide_dir := Vector3.ZERO
@@ -242,7 +255,13 @@ func start_reload() -> void:
 		return
 	reload_time = float(w.reload)
 	reload_left = reload_time
+	quick_at = randf_range(0.40, 0.62)
+	quick_done = false
+	rush = false
 	ads_toggled = false
+	_reloads += 1
+	if _reloads >= 3:
+		game.coach("quick", "Tap RELOAD again in the blue part of the ring: done at once, and the next rounds hit harder" if touch else "Press RELOAD again in the blue part of the ring: done at once, and the next rounds hit harder")
 	_reload_cues()
 
 
@@ -265,7 +284,26 @@ func _reload_cues() -> void:
 			_cues.append_array([[0.15, "out_" + m, 0.0, low], [0.685, "in_" + m, 0.0, low], [0.80 if weapon == "sniper" else 0.85, "rack_" + m, 0.0, low]])
 
 
+## The second tap. In the marked part of the ring it finishes the reload at once and the next rounds hit harder; anywhere
+## else you fumble.
+func _quick() -> void:
+	if quick_done or weapon == "":
+		return
+	quick_done = true
+	var k := 1.0 - reload_left / reload_time
+	if absf(k - quick_at) < SWEET * 0.5 + 0.012:
+		rush = true
+		hot = maxi(4, int(ceil(float(w.mag) * 0.5)))
+		game.sfx.play("skill", -5.0, 0.0, 1.35)
+		game.hud.points("QUICK RELOAD", UI.CYAN)
+		game.progress.count("quick")
+	else:
+		reload_left = minf(reload_time, reload_left + reload_time * 0.16)
+		game.sfx.play("empty", 2.0, 0.05, 0.8)
+
+
 func _finish_reload() -> void:
+	rush = false
 	var want := int(w.mag) - ammo
 	var have := int(reserve_of.get(weapon, -1))
 	if have >= 0:
@@ -404,6 +442,9 @@ func _look(dt: float) -> void:
 
 
 func _move(dt: float) -> void:
+	if climb_left > 0.0:
+		_pull_up(dt)
+		return
 	var mods: Dictionary = game.progress.mods
 	var input := Input.get_vector("left", "right", "forward", "back")
 	if touch:
@@ -428,6 +469,8 @@ func _move(dt: float) -> void:
 		winded = stamina <= 0.0
 	else:
 		stamina = minf(1.0, stamina + dt / 5.0)
+	if sprinting and not target.is_empty() and float(target.dist) < 10.0 and float(target.angle) < 0.2:
+		game.coach("slide", "Running at them? Tap CROUCH to slide, and they go down" if touch else "Running at them? Press CROUCH to slide, and they go down")
 	speed *= SPRINT if sprinting else 1.0
 	speed *= lerpf(1.0, 0.62, ads) * lerpf(1.0, 0.55, crouch if slide <= 0.0 else 0.0)
 	if overdrive > 0.0:
@@ -453,22 +496,34 @@ func _move(dt: float) -> void:
 	wish = wish.normalized() * minf(1.0, input.length()) * speed
 	if crouching and is_on_floor() and slide <= 0.0 and Vector2(velocity.x, velocity.z).length() > SPEED * 1.25 and crouch < 0.5:
 		slide_dir = Vector3(velocity.x, 0, velocity.z).normalized()
-		slide = 0.7
+		slide = 0.85
+		if not in_yard:
+			game.sfx.play("skid", -9.0, 0.06, 1.5)
 	slide = maxf(0.0, slide - dt)
 	if slide > 0.0 and crouching:
-		wish = slide_dir * SPEED * float(mods.speed) * (0.55 + slide * 2.0)
+		wish = slide_dir * SPEED * float(mods.speed) * (0.55 + slide * 1.9)
+		_bowl()
+	if lunge_left > 0.0:
+		lunge_left -= dt
+		wish = lunge * (13.0 if lunge_left > 0.0 else 2.0)
+		velocity.x = wish.x
+		velocity.z = wish.z
 	wish += Vector3(shove.x, 0, shove.y)
 	var k := minf(1.0, (12.0 if is_on_floor() else 3.2) * dt)
 	velocity.x = lerpf(velocity.x, wish.x, k)
 	velocity.z = lerpf(velocity.z, wish.z, k)
 	velocity.y = velocity.y - GRAVITY * lightness * dt if not is_on_floor() or velocity.y > 12.0 else minf(velocity.y, 0.0) - 0.5
+	_grab_wait -= dt
 	if _pressed("jump"):
 		if crouching:
 			crouching = false
 		elif is_on_floor():
-			if input.y > -0.4 or not _vault():
+			if input.y > -0.4 or not _vault() and not _climb():
 				velocity.y = JUMP
 			game.sfx.play("jump")
+	elif not is_on_floor() and input.y < -0.4 and velocity.y < 5.0 and _grab_wait <= 0.0 and glide <= 0.0:
+		_grab_wait = 0.07               # falling past a ledge with the stick forward: hold on to it
+		_climb()
 	if glide > 0.0:                       # a rocket seat: up fast, down slowly
 		glide -= dt
 		if velocity.y < -5.5:
@@ -516,6 +571,92 @@ func _underfoot() -> String:
 	return ["step", "dirt", "wade"][soil]
 
 
+## Feet first into a crowd: whoever stands in the way goes down.
+func _bowl() -> void:
+	if in_yard:
+		return
+	if fmod(slide, 0.10) < 0.034:
+		var at := global_position + slide_dir * 0.5 + Vector3(0, 0.1, 0)
+		game.fx.part(Fx.DUST, at, -slide_dir * 1.5 + Vector3(0, 0.7, 0), Vector2(0.3, 1.5), 0.7, Color(0.6, 0.57, 0.56, 0.4), false, Vector3(-0.2, 0.5, 0), 2.0)
+		for i in 2:
+			game.fx.part(Fx.STREAK, at, -slide_dir * randf_range(1.0, 4.0) + game.fx.rnd(1.6) + Vector3(0, 1.4, 0), Vector2(0.03, 0.015), randf_range(0.2, 0.45), Color(0.75, 0.82, 1.0, 0.8), true, Vector3(11, 0, 0.03), 0.4)
+	for f: Horde.Foe in game.horde.around(global_position + slide_dir * 0.7 + Vector3(0, 0.6, 0), 0.75):
+		var to := (f.pos - global_position) * Vector3(1, 0, 1)
+		if to.normalized().dot(slide_dir) < 0.2:
+			continue
+		if game.horde.knock_down(f, slide_dir, 1.5):
+			game.horde.hurt(f, 30.0 * game.horde.hp_scale, "knife", false, slide_dir, 1.0)
+			game.sfx.play_at("runover", f.pos, -4.0, 0.1, 1.2)
+			game.progress.count("bowled")
+			game.hud.points("KNOCKED DOWN", UI.AMBER)
+			shake = minf(0.5, shake + 0.16)
+			slide = maxf(slide, 0.30)
+
+
+## Onto a car, a container, a wall: anything up to a bit more than your own height.
+func _climb() -> bool:
+	if climb_left > 0.0 or carrying and not is_on_floor():
+		return false
+	var space := get_world_3d().direct_space_state
+	var front := -global_basis.z
+	front.y = 0.0
+	front = front.normalized()
+	var wall := {}
+	for h: float in [1.0, 0.5, 1.7]:
+		var a := global_position + Vector3.UP * h
+		wall = space.intersect_ray(PhysicsRayQueryParameters3D.create(a, a + front * 0.95, 1))
+		if wall and absf(wall.normal.y) < 0.35:
+			break
+		wall = {}
+	if wall.is_empty():
+		return false
+	var lip: Vector3 = wall.position + front * 0.40
+	var feet := global_position.y
+	var top := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(lip.x, feet + 2.95, lip.z), Vector3(lip.x, feet + 0.5, lip.z), 1))
+	if not top or top.normal.y < 0.75:
+		return false
+	var rise: float = top.position.y - feet
+	if rise < (0.9 if is_on_floor() else 0.35) or rise > 2.75:
+		return false
+	# Is there room to stand up there, and nothing overhead on the way?
+	var body := CapsuleShape3D.new()
+	body.radius = (shape.shape as CapsuleShape3D).radius * 0.85
+	body.height = 1.25
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = body
+	q.collision_mask = 1
+	for o: Vector3 in [top.position + Vector3.UP * 0.80, Vector3(global_position.x, top.position.y + 0.80, global_position.z)]:
+		q.transform = Transform3D(Basis.IDENTITY, o)
+		if not space.intersect_shape(q, 1).is_empty():
+			return false
+	climb_from = global_position
+	climb_to = top.position + Vector3.UP * 0.03
+	climb_time = 0.24 + rise * 0.15
+	climb_left = climb_time
+	velocity = Vector3.ZERO
+	crouching = false
+	sprinting = false
+	game.sfx.play("land", -4.0, 0.1, 1.25)
+	return true
+
+
+func _pull_up(dt: float) -> void:
+	climb_left = maxf(0.0, climb_left - dt)
+	var k := 1.0 - climb_left / climb_time
+	var up := smoothstep(0.0, 0.72, k)
+	var on := smoothstep(0.52, 1.0, k)
+	global_position = Vector3(lerpf(climb_from.x, climb_to.x, on), lerpf(climb_from.y, climb_to.y, up), lerpf(climb_from.z, climb_to.z, on))
+	sprint_pose = move_toward(sprint_pose, 1.0 if k < 0.7 else 0.0, dt * 9.0)
+	crouch = move_toward(crouch, 0.8 if k > 0.45 and k < 0.9 else 0.0, dt / 0.14)
+	land_dip = maxf(land_dip, 0.5 * sin(k * PI))
+	fall_speed = 0.0
+	if climb_left <= 0.0:
+		_grab_wait = 0.4
+		velocity = -global_basis.z * Vector3(1, 0, 1) * 2.4
+		game.sfx.play(_underfoot(), 3.0, 0.08)
+		game.progress.count("climbs")
+
+
 func _vault() -> bool:
 	var space := get_world_3d().direct_space_state
 	var front := -global_basis.z
@@ -554,7 +695,7 @@ func _fight(dt: float) -> void:
 			_hold(_pending)
 			game.sfx.play("rack_p" if weapon in ["pistol", "smg", "arc"] else "rack_r", -3.0)
 	if reload_left > 0.0:
-		reload_left -= dt
+		reload_left -= dt * (4.5 if rush else 1.0)
 		var k := 1.0 - maxf(0.0, reload_left) / reload_time
 		while not _cues.is_empty() and k >= float(_cues[0][0]):
 			var c: Array = _cues.pop_front()
@@ -563,7 +704,10 @@ func _fight(dt: float) -> void:
 			reload_left = 0.0
 			_finish_reload()
 	if _pressed("reload"):
-		start_reload()
+		if reload_left > 0.0:
+			_quick()
+		else:
+			start_reload()
 	if _pressed("swap") and not in_yard:
 		switch_to((slot + 1) % slots.size())
 	for i in 3:
@@ -572,6 +716,7 @@ func _fight(dt: float) -> void:
 	if _pressed("melee") and stab <= 0.0 and toss <= 0.0 and not in_yard:
 		stab = STAB_TIME
 		stab_hit = false
+		_reach_for()
 		game.sfx.play("slash", 0.0, 0.08)
 	if _pressed("grenade") and toss <= 0.0 and stab <= 0.0 and grenades > 0 and not in_yard:
 		toss = TOSS_TIME
@@ -662,6 +807,8 @@ func _fire() -> void:
 	var element := str(game.progress.weapons[weapon].element)
 	if element != "":
 		tint = tint.lerp(Arsenal.ELEMENTS[element].color, 0.6)
+	elif hot > 0:
+		tint = tint.lerp(Color(0.45, 0.85, 1.0), 0.55)
 	# Bullets lean a little towards the target on phones
 	if (touch or Settings.pad) and Settings.aim_assist and not target.is_empty() and float(target.angle) < lerpf(0.045, 0.028, ads):
 		fwd = fwd.slerp(((target.at as Vector3) - from).normalized(), 0.75)
@@ -672,10 +819,12 @@ func _fire() -> void:
 		tint = Color(0.35, 0.85, 1.0)
 	else:
 		_bullets(from, fwd, bas, muzzle, tint, element)
+	if hot > 0:
+		hot -= 1
 	view.fired()
 	game.fx.muzzle(tint, float(w.flash))
 	if not scoped():
-		game.fx.flash_star(muzzle, tint, 0.16 + 0.20 * float(w.flash))
+		game.fx.flash_star(muzzle, Color(1.0, 0.93, 0.80) if element == "" and not w.has("chain") else tint.lerp(Color.WHITE, 0.35), 0.20 + 0.26 * float(w.flash))
 	if weapon in ["pistol", "rifle", "smg", "lmg"]:
 		game.fx.casing(view.eject_point(), bas.x * randf_range(1.4, 2.4) + Vector3.UP * randf_range(1.2, 2.0) + velocity)
 	var hushed: bool = w.get("quiet", false)
@@ -723,9 +872,11 @@ func _bullets(from: Vector3, fwd: Vector3, bas: Basis, muzzle: Vector3, tint: Co
 		var struck: Array = [] if n > 1 and near.is_empty() else game.horde.ray(from, dir, stop, int(w.pierce), 0.0, near)
 		for h: Dictionary in struck:
 			var f: Horde.Foe = h.foe
-			var dmg := Arsenal.damage_at(w, h.dist)
+			var dmg := Arsenal.damage_at(w, h.dist) * (1.3 if hot > 0 else 1.0)
 			var key: int = f.id
 			hit_foe(f, dmg, h.head, dir, h.at, element, h.core, done.has(key))
+			if int(h.get("limb", -1)) >= 0 and game.horde.maim(f, h.limb, dmg * (3.0 if rage > 0.0 else 1.0), dir):
+				game.limb_off(f, h.limb)
 			done[key] = true
 			hits += 1
 			heads = heads or h.head
@@ -756,6 +907,7 @@ func _arc(from: Vector3, fwd: Vector3, muzzle: Vector3) -> void:
 		game.fx.trail(muzzle, end, Color(blue, 0.7), 0.35, 0.07, 1.0 + randf())
 		if wall:
 			game.fx.sparkle(end, blue, 2, 2.0)
+			game.electrify(end, 7.0, float(w.damage) * 0.8)
 		return
 	var f: Horde.Foe = first[0].foe
 	var at: Vector3 = first[0].at
@@ -763,6 +915,7 @@ func _arc(from: Vector3, fwd: Vector3, muzzle: Vector3) -> void:
 	hit_foe(f, Arsenal.damage_at(w, first[0].dist), first[0].head, fwd, at, "", first[0].core)
 	game.hud.hit_marker(first[0].head)
 	game.chain(f, at, float(w.damage) * 0.7, int(w.chain), blue)
+	game.electrify(f.pos, 7.0, float(w.damage) * 0.8)
 
 
 ## One hit from your own weapon: criticals, headshots, elements, numbers, blood.
@@ -799,9 +952,37 @@ func hit_foe(f: Horde.Foe, dmg: float, head: bool, dir: Vector3, at: Vector3, el
 		"shock":
 			if randf() < 0.25:
 				game.chain(f, at, dmg * 0.4, 2, Color(0.8, 0.5, 1.0))
+				game.electrify(f.pos, 5.0, dmg * 0.5, Color(0.8, 0.5, 1.0))
 	game.horde.hurt(f, dmg, cause, head, dir, 1.0 + dmg / 90.0)
 	if cause == "gun":
 		game.loot.hit(f, dmg, dir, at)
+
+
+## The knife goes for whoever is nearest in front of you, and takes you along for the last step.
+func _reach_for() -> void:
+	lunge_left = 0.0
+	var from := camera.global_position
+	var fwd := -camera.global_basis.z
+	var best := 4.0
+	var to_ := Vector3.ZERO
+	for f: Horde.Foe in game.horde.around(global_position + Vector3(0, 0.9, 0) + fwd * 1.9, 2.3):
+		if f.ice > 0.0 and not f.kind.crawls or float(f.kind.st.mass) > 50.0:
+			continue
+		var to := f.body_pos() - from
+		var flat := Vector3(to.x, 0, to.z)
+		if flat.length() < best and flat.normalized().dot(Vector3(fwd.x, 0, fwd.z).normalized()) > 0.86 and absf(to.y) < 2.2:
+			best = flat.length()
+			to_ = flat.normalized()
+	if to_ != Vector3.ZERO and best > 1.35 and is_on_floor():
+		lunge = to_
+		lunge_left = clampf((best - 1.15) / 13.0, 0.02, 0.20)
+
+
+## On the ground, without a leg, frozen or nearly done for: one thrust ends it, and you catch your breath.
+func _finisher(f: Horde.Foe) -> bool:
+	if float(f.kind.st.mass) > 5.0 or Horde.BOSSES.has(f.who()) or f.big:
+		return false
+	return f.crawl or f.state in [Horde.DOWN, Horde.TRIP, Horde.GETUP, Horde.HIT] or f.hp < f.max_hp * 0.35
 
 
 func _knife() -> void:
@@ -812,9 +993,17 @@ func _knife() -> void:
 	for f: Horde.Foe in game.horde.around(global_position + Vector3(0, 0.9, 0) + fwd * 1.2, 1.7):
 		var to := (f.body_pos() - from)
 		to.y *= 0.5
-		if to.normalized().dot(fwd) > 0.35:
-			hit_foe(f, dmg, false, fwd, f.body_pos() - fwd * 0.2, "", false, false, "knife")
+		if to.normalized().dot(fwd) > 0.35 or f.crawl and (to * Vector3(1, 0, 1)).normalized().dot(Vector3(fwd.x, 0, fwd.z).normalized()) > 0.5:
+			var done := _finisher(f)
+			hit_foe(f, f.hp * 1.2 + 1.0 if done else dmg, false, fwd, f.body_pos() - fwd * 0.2, "", false, done, "knife")
 			n += 1
+			if done and not f.alive:
+				health = minf(max_health, health + 8.0)
+				game.give_xp(8)
+				game.hud.points("FINISHER  +8", UI.GREEN)
+				game.progress.count("finishers")
+				game.fx.stump(f.body_pos(), fwd * 3.0, f.kind.st.alien)
+				game.slow_down(0.45, 0.16)
 			if n >= 3:
 				break
 	for t: Things.Thing in game.things.nests:
@@ -844,6 +1033,8 @@ func take_hit(amount: float, from: Vector3, by: String) -> void:
 		ride.harm(amount, from, by)
 		return
 	game.medals.scratched = true
+	if slide > 0.0 and crouching:
+		amount *= 0.5                   # hard to get hold of
 	amount *= float(game.progress.mods.armour)
 	if overdrive > 0.0:
 		amount *= 0.55
@@ -944,6 +1135,10 @@ func _shake_view(dt: float) -> void:
 	camera.rotation = Vector3(view_kick.y + randf_range(-1, 1) * 0.03 * a, view_kick.x + randf_range(-1, 1) * 0.03 * a, randf_range(-1, 1) * 0.05 * a)
 	if slide > 0.0 and crouching:
 		camera.rotation.z += 0.06 * minf(1.0, slide * 3.0)
+	if climb_left > 0.0:
+		var c := 1.0 - climb_left / climb_time
+		camera.rotation.z += 0.07 * sin(c * PI)
+		camera.rotation.x += -0.10 * sin(c * PI) * (1.0 - c)
 	if alive and w.scope and ads > 0.0:
 		_sway += dt
 		var k := 0.0018 * ads * lerpf(1.0, 0.5, crouch)

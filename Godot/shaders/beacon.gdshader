@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_back, shadows_disabled;
+#include "air.gdshaderinc"
 // Light bars on police cars and ambulances. COLOR.a  1: flashes, 0: always lit, 0.5: plastic. INSTANCE_CUSTOM.w: phase
 varying vec3 c;
 void vertex() {
@@ -11,4 +12,5 @@ void vertex() {
 }
 void fragment() {
 	ALBEDO = c;
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

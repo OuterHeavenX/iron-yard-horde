@@ -21,12 +21,19 @@ def splat(seed, n=46, core=.34):
     return a
 def fire(seed):
     n = N(2.1, seed); m = G(3.0, seed); h = np.clip(1.25 - r * 1.35 - .75 * n - .30 * (m - .5), 0, 1); c = np.stack([smooth(.0, .35, h), smooth(.18, .75, h) * .92, smooth(.55, 1.0, h) * .8], -1); return tile(c * (0.55 + .6 * h[..., None]), smooth(.02, .30, h))
-def star(seed, k):
-    n = fbm(np.stack([np.cos(th).ravel() * k, np.sin(th).ravel() * k, np.full(S * S, seed * 2.)], 1), 1.0, 3, seed).reshape(S, S); a = np.clip(1.0 - r / (.30 + .85 * np.clip(n + .28, 0, 1)), 0, 1) ** 1.3; core = np.exp(-(r / .16) ** 2); g = np.clip(a + core, 0, 1); return tile(np.stack([np.ones_like(g), .55 + .45 * g, .18 + .8 * g ** 2], -1), g)
+def star(seed, lobes, turn):
+    """Powder burning in front of a muzzle: a white heart, tongues of flame out of the slots of the brake, ragged at the edges"""
+    w = r + .13 * N(3.2, seed) + .07 * N(8, seed + 1); q = th + .22 * N(2.4, seed + 2); reach = np.full((S, S), .20)
+    for t0, l, wide in lobes: reach = np.maximum(reach, l * np.exp(-(np.arctan2(np.sin(q - t0 - turn), np.cos(q - t0 - turn)) / wide) ** 2))
+    h = np.clip(1.0 - w / reach, 0, 1) ** .85; h = np.clip(h * (.80 + .45 * N(7, seed + 3)) + np.exp(-(r / .15) ** 2) * .9, 0, 1); veil = np.exp(-(r / .42) ** 2) * .22
+    c = np.stack([np.clip(h * 2.6 + veil, 0, 1), np.clip(h * 1.9 - .22, 0, 1) ** 1.15 + veil * .45, np.clip(h * 1.7 - .62, 0, 1) ** 1.2 + veil * .16], -1); return tile(c, np.clip(smooth(.0, .22, h) + veil, 0, 1))
+def chunk(seed):
+    """A broken-off lump with flat faces"""
+    Q = np.random.default_rng(seed); k = np.stack([(x - a_) * np.cos(t) + (y - b_) * np.sin(t) for a_, b_, t in zip(Q.uniform(-.25, .25, 7), Q.uniform(-.25, .25, 7), np.arange(7) * .9 + Q.uniform(-.2, .2, 7))], 0); d = k.max(0); f = k.argmax(0); face = np.array([.95, .55, .35, .25, .30, .60, .85])[f]; inside = smooth(.44, .40, d + .05 * N(5, seed)); top_ = smooth(.17, .15, d); return tile(gray(np.clip((face * (1 - top_) + .78 * top_) * (.82 + .3 * N(6, seed + 2)), 0, 1)), inside)
 glow = np.clip(1 - r, 0, 1) ** 2
 T = [tile([1, 1, 1], glow + .6 * np.exp(-(r / .18) ** 2)), tile([1, 1, 1], np.exp(-(y / .10) ** 2) * smooth(1, .2, abs(x)) * (.4 + .6 * np.exp(-(y / .035) ** 2))), smoke(3), smoke(8),
      tile(gray(.55 + .45 * N(5, 2)), splat(1)), tile(gray(.6 + .3 * N(4, 6)), np.clip(smooth(1.0, .1, r + .5 * N(3.5, 5)) * (.55 + .5 * N(9, 7)), 0, 1)), fire(11), fire(17),
-     tile([1, 1, 1], np.exp(-((r - .80) / .055) ** 2) + .22 * smooth(.85, .5, r) * smooth(.2, .8, r)), star(2, 2.6), star(5, 3.4), tile(gray(.35 + .35 * N(3, 9) + .25 * (x - y > 0)), smooth(.62, .56, np.maximum(abs(x * .9 + y * .3), abs(y - x * .2)) + .25 * N(2.2, 12))),
+     tile([1, 1, 1], np.exp(-((r - .80) / .055) ** 2) + .22 * smooth(.85, .5, r) * smooth(.2, .8, r)), star(102, [(0, .95, .30), (np.pi, .90, .30), (np.pi / 2, .62, .34), (-np.pi / 2, .50, .30), (.8, .45, .2)], .15), star(117, [(.45, .92, .26), (np.pi - .45, .95, .26), (-np.pi / 2, .74, .30), (np.pi / 2, .42, .3)], -.1), chunk(5),
      tile(gray(.7 + .3 * N(3, 21)), np.clip(smooth(1.0, .0, r + .35 * N(2.4, 22)), 0, 1) * .6), tile([1, 1, 1], np.clip(np.exp(-(np.abs(y - .28 * N(2.6, 31)) / .035) ** 2) + .35 * np.exp(-(np.abs(y - .28 * N(2.6, 31)) / .13) ** 2), 0, 1) * smooth(1, .7, abs(x))), tile(gray(.6 + .4 * np.clip(.5 - y + .3 * N(4, 41), 0, 1)), splat(9, 26, .24)), tile(np.stack([np.full((S, S), .95), .72 + .15 * (y < 0), .30 + .1 * (y < 0)], -1) * (.6 + .5 * smooth(.35, 0, abs(y)))[..., None], smooth(.62, .58, abs(x)) * smooth(.24, .20, abs(y)))]
 A = np.zeros((S * 4, S * 4, 4))
 for i, t in enumerate(T): A[i // 4 * S:(i // 4 + 1) * S, i % 4 * S:(i % 4 + 1) * S] = t
@@ -35,12 +42,32 @@ def rim(q, px=6):
     from scipy.ndimage import maximum_filter
     q = (q * 255 + .5).astype(np.uint8); q[..., 3] = np.where((q[..., 3] == 0) & (maximum_filter(q[..., 3], 2 * px + 1) > 2), 1, q[..., 3]); return Image.fromarray(q)
 rim(A).save(OUT + "/particles.png")
-# decals: two blood pools, a scorch mark, alien slime
-D = [tile(gray(.62 + .38 * N(3, 51)), splat(12, 70, .46)), tile(gray(.62 + .38 * N(3, 55)), splat(17, 60, .30) * (1 - .3 * smooth(.2, .5, N(4, 57)))), tile(gray(.10 + .10 * N(4, 61)), np.clip(smooth(1.0, .1, r + .35 * N(3, 62) + .25 * (fbm(np.stack([np.cos(th).ravel() * 4, np.sin(th).ravel() * 4, r.ravel()], 1), 1.0, 3, 63).reshape(S, S))), 0, 1) * .92), tile(gray(.6 + .4 * np.clip(G(3, 71), 0, 1)), splat(23, 40, .50))]
-B = np.zeros((S * 2, S * 2, 4))
-for i, t in enumerate(D): B[i // 2 * S:(i // 2 + 1) * S, i % 2 * S:(i % 2 + 1) * S] = t
+# decals: two blood pools, a scorch mark, alien slime / a fan of blood flying to the right, a burnt patch, a bullet hole, cracks
+def streaks(seed, n=150):
+    """Blood thrown from the left edge to the right: the further, the thinner"""
+    Q = np.random.default_rng(seed); a = smooth(.26, .12, np.hypot((x + .74) / 1.25, y) + .10 * N(4, seed))
+    for _ in range(n):
+        d = Q.uniform(.10, 1.0) ** .8 * 1.72; t = Q.normal(0, .30) * (1.1 - .25 * d); cx, cy = -.80 + np.cos(t) * d, np.sin(t) * d; q = Q.uniform(.010, .040) * (1.25 - .55 * d); l = Q.uniform(1.5, 6.5); al = (x - cx) * np.cos(t) + (y - cy) * np.sin(t); pe = -(x - cx) * np.sin(t) + (y - cy) * np.cos(t); a = np.maximum(a, smooth(1.0, .55, np.hypot(al / (q * l), pe / (q * (1 + .35 * np.clip(al / (q * l), -1, 1))))))
+    return a
+def hole():
+    """Plaster or brick knocked out round a small black hole"""
+    chip = .34 + .10 * fbm(np.stack([np.cos(th).ravel() * 2.2, np.sin(th).ravel() * 2.2, np.full(S * S, 3.)], 1), 1.0, 3, 81).reshape(S, S) * 2; c = smooth(chip + .03, chip - .03, r); core = smooth(.13, .09, r + .03 * N(5, 82)); k = G(1, 83) * 0
+    for i in range(7):
+        t0 = i * .9 + .35 * np.sin(i * 7.1); w = np.abs(np.arctan2(np.sin(th - t0), np.cos(th - t0))) * r; k = np.maximum(k, smooth(.016, .004, w + .012 * N(6, 84)) * smooth(.45 + .35 * ((i * 37) % 10) / 10, .2, r) * smooth(.1, .25, r))
+    shade_ = .62 + .25 * N(6, 85) + .35 * np.clip((x + y) * 1.1, -.6, .6); col = gray(np.clip(shade_, .1, 1)) * (1 - core[..., None]) * (1 - .9 * k[..., None] * (1 - c[..., None])) ; dust = smooth(.95, .3, r + .2 * N(3, 86)) * .28
+    return tile(col, np.maximum(np.maximum(c * .96, k * .85), dust * (1 - c)))
+def cracks():
+    k = np.zeros((S, S))
+    for i in range(11):
+        t0 = i * 2 * np.pi / 11 + .4 * np.sin(i * 5.3); w = np.abs(np.arctan2(np.sin(th - t0), np.cos(th - t0))) * r + .05 * N(3.5, 90 + i % 4); k = np.maximum(k, smooth(.020 * (1.15 - r), .002, w) * smooth(.95 - .3 * ((i * 7) % 5) / 5, .5, r))
+    for q in (.30, .58): k = np.maximum(k, smooth(.018, .003, np.abs(r - q - .10 * N(2.6, 95))) * smooth(.1, .5, N(2.2, 96) + .45))
+    return tile(gray(.10 + .08 * N(6, 97)), np.clip(k * .95 + .35 * smooth(.5, .05, r + .2 * N(4, 98)), 0, 1))
+D = [tile(gray(.62 + .38 * N(3, 51)), splat(12, 70, .46)), tile(gray(.62 + .38 * N(3, 55)), splat(17, 60, .30) * (1 - .3 * smooth(.2, .5, N(4, 57)))), tile(gray(.10 + .10 * N(4, 61)), np.clip(smooth(1.0, .1, r + .35 * N(3, 62) + .25 * (fbm(np.stack([np.cos(th).ravel() * 4, np.sin(th).ravel() * 4, r.ravel()], 1), 1.0, 3, 63).reshape(S, S))), 0, 1) * .92), tile(gray(.6 + .4 * np.clip(G(3, 71), 0, 1)), splat(23, 40, .50)),
+     tile(gray(.66 + .34 * N(4, 75)), streaks(31)), tile(gray(.14 + .12 * N(7, 76)), np.clip(smooth(.98, .25, r + .30 * N(2.6, 77)) * (.75 + .4 * N(8, 78)), 0, 1)), hole(), cracks()]
+B = np.zeros((S * 2, S * 4, 4))
+for i, t in enumerate(D): B[i // 4 * S:(i // 4 + 1) * S, i % 4 * S:(i % 4 + 1) * S] = t
 rim(B).save(OUT + "/decals.png")
-bg = Image.new("RGBA", (1536, 1024), (60, 60, 70, 255)); a = Image.open(OUT + "/particles.png"); bg.alpha_composite(a); b = Image.open(OUT + "/decals.png"); bg.alpha_composite(b, (1024, 0)); bg.convert("RGB").resize((1152, 768)).save(os.path.join(HERE, "..", "build", "preview", "fx.png"))
+bg = Image.new("RGBA", (2048, 1024), (120, 112, 110, 255)); a = Image.open(OUT + "/particles.png"); bg.alpha_composite(a); b = Image.open(OUT + "/decals.png"); bg.alpha_composite(b, (1024, 0)); bg.convert("RGB").resize((1536, 768)).save(os.path.join(HERE, "..", "build", "preview", "fx.png"))
 
 
 def powers():

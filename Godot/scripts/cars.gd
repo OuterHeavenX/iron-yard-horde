@@ -56,6 +56,7 @@ func setup(w: World) -> void:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/car.gdshader")
 		m.set_shader_parameter("page", float(w.data.layers["car_" + k]) if w.data.layers.has("car_" + k) else 31.0)
+		m.set_shader_parameter("rusty", 1.0 if k == "burnt" else 0.0)
 		mats[k] = m
 		_near.append(_batch(load("res://assets/cars/%s_0.res" % k), m, 30))
 		_far.append(_batch(load("res://assets/cars/%s_1.res" % k), m, 110))

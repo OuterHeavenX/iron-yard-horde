@@ -15,6 +15,8 @@ uniform float mirrors = 1.0;            // 0: puddles show only the sky (weak ph
 #include "ambient.gdshaderinc"
 #include "flash.gdshaderinc"
 #include "street.gdshaderinc"
+#include "street_wet.gdshaderinc"
+#include "air.gdshaderinc"
 varying vec3 wp;
 varying float view_dist;
 varying float sun_here;                  // baked: does the sun reach this spot
@@ -75,10 +77,9 @@ void fragment() {
 	col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(0.86, 0.94, 1.06), 0.62 * tar);      // tar is grey, not brown
 	vec3 mud = pow(max(col, vec3(0.0)), vec3(1.22)) * vec3(0.66, 0.58, 0.50) * (0.62 + 0.75 * mid);                    // the earth is trampled and damp
 	col = mix(col, mud, s.g * (1.0 - s.b));
-	float low = mid * 0.62 + big * 0.38 - dot(a.rgb, vec3(0.20));
-	float damp = clamp(wet, 0.0, 1.4) * mix(0.62, 1.0, tar) * (1.0 - s.b) * NORMAL.y;
-	float puddle = smoothstep(0.70 - 0.13 * wet, 0.76 - 0.12 * wet, low) * min(1.0, damp);
-	float sheen = clamp(damp * smoothstep(0.12, 0.60, low), 0.0, 1.0);
+	vec2 water = street_wet(wpos, big, mid, s, 0.0, wet, a.rgb) * smoothstep(0.90, 0.985, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);      // no puddles on a slope
+	float puddle = water.x;
+	float sheen = water.y;
 	col *= 1.0 - 0.40 * sheen - 0.22 * puddle;
 	vec2 bump = (n.rg - 0.5) + (fn2.rg - 0.5) * 0.7 * close;
 	if (rain > 0.01 && view_dist < 22.0) bump += ripples(wpos) * rain * 0.20 * puddle * (1.0 - view_dist / 22.0) / 0.12;
@@ -96,7 +97,10 @@ void fragment() {
 	vec3 mir = vec3(0.0);
 	float shine = max(puddle, sheen * 0.55);
 	if (shine > 0.03) {
-		vec3 nm = normalize(mix(NORMAL, nv, puddle > 0.5 ? 0.55 : 0.30));
+		// Water and wet tar blur what they show along the grain of the street, they do not chop it into dots
+		vec2 soft = textureGrad(nre_arr, vec3(wpos * s1, best.x), gx * s1 * 7.0, gy * s1 * 7.0).rg - 0.5;
+		soft = soft * mix(0.55, 0.10, puddle) + (rain > 0.01 ? (flat_ - (n.rg - 0.5) * 0.12) * puddle * 0.6 : vec2(0.0));
+		vec3 nm = normalize(TANGENT * soft.x + BINORMAL * soft.y + NORMAL);
 		float fr = 0.035 + 0.965 * pow(1.0 - clamp(dot(nm, VIEW), 0.0, 1.0), 4.2);
 		float w = fr * shine * (0.35 + 0.65 * lg.a);
 		vec3 r = normalize((INV_VIEW_MATRIX * vec4(reflect(-VIEW, nm), 0.0)).xyz);
@@ -105,6 +109,7 @@ void fragment() {
 		mir = seen * w;
 	}
 	EMISSION = frosted(col * (lamps + air * lg.a + flashes(wp, nw, CAMERA_POSITION_WORLD)) + mir, wp, nw) + a.rgb * a.a * step(2.5, best.x) * step(best.x, 3.5) * (0.75 + 0.35 * sin(TIME * 1.3 + wpos.x * 0.5 + wpos.y * 0.4));
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }
 
 void light() {
@@ -120,5 +125,6 @@ void light() {
 	float ndh = clamp(dot(NORMAL, h), 0.0, 1.0);
 	float d = ndh * ndh * (a * a - 1.0) + 1.0;
 	float ldh = clamp(dot(LIGHT, h), 0.0, 1.0);
-	SPECULAR_LIGHT += lit * min(a * a / (d * d * max(0.1, ldh * ldh) * (a * 4.0 + 2.0)), 24.0) * 0.045;
+	float sp = a * a / (d * d * max(0.1, ldh * ldh) * (a * 4.0 + 2.0));
+	SPECULAR_LIGHT += lit * (sp / (1.0 + sp * 0.11)) * 0.040;
 }

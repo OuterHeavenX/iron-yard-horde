@@ -18,6 +18,9 @@ var streaks: Streaks
 var ordnance: Ordnance
 var pickups: Pickups
 var things: Things
+var blaze: Blaze
+var titan: Titan
+var debris: Debris
 var missions: Missions
 var base: Base
 var truck: Truck
@@ -136,11 +139,23 @@ func _ready() -> void:
 	world.thunder = func(k: float):
 		if phase != Phase.TITLE:
 			var far := randf_range(0.3, 3.6)
+			if world.weather.raining() and k > 0.62 and phase in [Phase.DEPLOY, Phase.DEFEND, Phase.MISSION, Phase.FALLBACK] and randf() < 0.55:
+				bolt_from_the_blue()
+				return
 			later(far, func(): sfx.far_off("thunder", lerpf(4.0, -9.0, far / 3.6) + (0.0 if world.weather.raining() else -5.0) + linear_to_db(k)))
 	_make_relay()
 	things = Things.new()
 	add_child(things)
 	things.setup(self)
+	blaze = Blaze.new()
+	add_child(blaze)
+	blaze.setup(self)
+	debris = Debris.new()
+	add_child(debris)
+	debris.setup(self)
+	titan = Titan.new()
+	add_child(titan)
+	titan.setup(self)
 	missions = Missions.new()
 	add_child(missions)
 	missions.setup(self)
@@ -306,6 +321,9 @@ func _warm_up() -> void:
 	fx.trail(at, at + Vector3(1, 0, 0), Color.WHITE)
 	fx.plasma_burst(at, Color.CYAN)
 	fx.mark(at, 1.0, 0, Color.BLACK)
+	fx.shock(at, 2.0, 2.0)
+	blaze.start(Vector3(6, 0, -36), 1.0, 3.0)
+	debris.car(Vector3(0, 0, -37), Color.RED)
 	s9.sample(Vector3(-15, 0, -46))
 	loot.sample(Vector3(4, 0, -34))
 	fx.coins(at + Vector3(1, 0, 0), 4)
@@ -346,6 +364,8 @@ func _warm_up() -> void:
 	for p in props:
 		p.queue_free()
 	fx.clear()
+	debris.clear()
+	blaze.clear()
 	missions.clear()
 	pickups.clear()
 	horde.clear()
@@ -413,23 +433,27 @@ func _measure() -> void:
 	var was := get_viewport().get_camera_3d()
 	cam.make_current()
 	Settings.measured = await _picture_time()
-	if Settings.auto_level == 1 and Settings.measured < 8.0:
-		Settings.auto_level = 2
-		await _told(0.99, "Strong phone! Turning the detail up")
-		await get_tree().process_frame
-		apply_quality()
-		await world.load_textures(2)
-		var full := await _picture_time()
-		if full > 14.5:
-			Settings.auto_level = 1
-			apply_quality()
-			await world.load_textures(1)
-			await _picture_time()
-	elif Settings.auto_level == 1 and Settings.measured > 34.0:
+	var ms := Settings.measured
+	if Settings.auto_level == 1 and ms > 34.0:
 		Settings.auto_level = 0
 		apply_quality()
 		await world.load_textures(0)
 		await _picture_time()
+	# As high as this phone can go: a picture has to be quick before the next step is tried, and quick enough to stay
+	while Settings.auto_level in [1, 2] and ms < [0.0, 8.0, 8.5][Settings.auto_level]:
+		var up := Settings.auto_level + 1
+		Settings.auto_level = up
+		await _told(0.99, "Strong phone! Turning the detail up" if up == 2 else "One of the newest! Everything on")
+		await get_tree().process_frame
+		apply_quality()
+		await world.load_textures(up)
+		ms = await _picture_time()
+		if ms > [0.0, 0.0, 14.5, 12.0][up]:
+			Settings.auto_level = up - 1
+			apply_quality()
+			await world.load_textures(up - 1)
+			await _picture_time()
+			break
 	Settings.save()
 	if was:
 		was.make_current()
@@ -532,7 +556,7 @@ func _actions() -> void:
 func apply_quality() -> void:
 	var q := Settings.level()
 	var v := get_viewport()
-	v.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X if not Settings.is_phone() else Viewport.MSAA_2X][q]
+	v.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X if Settings.is_phone() else Viewport.MSAA_4X, Viewport.MSAA_2X if Settings.is_phone() else Viewport.MSAA_4X][q]
 	world.apply_quality(q)
 	horde.apply_quality()
 	fx.apply_quality()
@@ -543,11 +567,11 @@ func apply_quality() -> void:
 ## Phones have far more pixels than they can shade, so the 3D picture is drawn smaller and scaled up.
 func _size_view() -> void:
 	var px := Vector2(DisplayServer.window_get_size())
-	var want: float = [520e3, 1050e3, 2100e3][Settings.level()]
+	var want: float = [520e3, 1050e3, 2100e3, 3100e3][Settings.level()]
 	var s := sqrt(want / maxf(1.0, px.x * px.y))
 	# Never exactly full size on Low and Medium: going from full size to scaled makes the browser rebuild
 	# every shader, and it must not do that in the middle of a wave. (High has glow, which already avoids it.)
-	get_viewport().scaling_3d_scale = clampf(minf(1.0, s) * _res, 0.35, 1.0 if Settings.level() == 2 else 0.985)
+	get_viewport().scaling_3d_scale = clampf(minf(1.0, s) * _res, 0.35, 1.0 if Settings.level() >= 2 else 0.985)
 	Settings.read_edges(get_viewport().get_visible_rect().size)
 	# A phone held upright is too narrow to play on: the page asks for it to be turned
 	if live and touch and px.y > px.x * 1.5:
@@ -587,7 +611,7 @@ func _torch(dt: float) -> void:
 		want = world.weather.torch()
 	_torch_k = move_toward(_torch_k, want, dt * 6.0)
 	var b := player.camera.global_basis
-	var at := player.camera.global_position + b.x * 0.17 - b.y * 0.13
+	var at := player.camera.global_position + b.x * 0.30 + b.y * 0.16      # on your shoulder: from there it gives everything a shape
 	if player.ride:                # its headlights
 		b = player.ride.global_basis
 		at = player.ride.global_transform * Vector3(0, 1.3, -2.9)
@@ -602,7 +626,11 @@ func _torch(dt: float) -> void:
 func _process(real: float) -> void:
 	if not live:
 		return
-	_watch_speed(real)
+	var us := Time.get_ticks_usec()
+	var truly := clampf((us - _last_us) / 1e6, 0.0, 0.1)          # without the slow motion
+	_last_us = us
+	_pace(truly)
+	_watch_speed(truly if Engine.time_scale < 0.999 else real)
 	var dt := minf(real, 0.05)
 	_torch(dt)
 	t_phase += dt
@@ -628,6 +656,8 @@ func _process(real: float) -> void:
 	ordnance.tick(dt)
 	pickups.tick(dt)
 	things.tick(dt)
+	blaze.tick(dt)
+	titan.tick(dt)
 	missions.tick(dt)
 	base.tick(dt)
 	truck.tick(dt)
@@ -742,6 +772,8 @@ func _title_foe(z: float) -> void:
 	f.speed = minf(f.speed, randf_range(1.0, 1.7))
 
 
+var _parade := 1.5
+
 func _title_tick(dt: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
 	player.global_position = Vector3(sin(t * 0.13) * 1.5, 3.3 + sin(t * 0.21) * 0.3, -24.6)
@@ -750,6 +782,11 @@ func _title_tick(dt: float) -> void:
 	player.camera.rotation = Vector3.ZERO
 	var s := get_viewport().get_visible_rect().size
 	player.camera.fov = Player.vertical_fov(92.0, s.x / maxf(1.0, s.y))
+	if not titan.here():
+		_parade -= dt
+		if _parade <= 0.0:
+			_parade = 22.0
+			titan.parade()
 	idle_wait -= dt
 	if idle_wait <= 0.0:
 		idle_wait = 0.9
@@ -1171,7 +1208,7 @@ func _defend_tick(dt: float) -> void:
 		spawn_wait = gap
 		var n := int(ceil(maxi(to_spawn, 0) * gap / left * randf_range(0.8, 1.3)))
 		n = maxi(n, int(ceil((mini(plan.floor, int(horde.cap * 0.75)) - horde.alive_count) * 0.55)))
-		n = mini(clampi(n, 2, 18), horde.cap - horde.alive_count)
+		n = mini(clampi(int(n * titan.room()), 2, 18), horde.cap - horde.alive_count)
 		if n > 0 and uplink < 0.97:
 			if n > 9:
 				var half := int(n * 0.5)
@@ -1640,7 +1677,7 @@ func _boss_dead(f: Horde.Foe) -> void:
 	run.bosses += 1
 	progress.bosses += 1
 	var who := f.who()
-	hud.banner(str(Horde.BOSSES[who][0]).trim_prefix("THE ") + " DOWN", {"matriarch": "The swarm has lost its mother", "colossus": "The ground can rest", "harbinger": "The sky is yours again"}[who], Horde.BOSSES[who][1], 3.2, true)
+	hud.banner(str(Horde.BOSSES[who][0]).trim_prefix("THE ") + " DOWN", {"matriarch": "The swarm has lost its mother", "colossus": "The ground can rest", "harbinger": "The sky is yours again", "titan": "Half the street went with it"}[who], Horde.BOSSES[who][1], 3.2, true)
 	pickups.power(f.pos)
 	sfx.play("boss_roar" if who != "harbinger" else "harbinger_hurt", 0.0, 0.0, 0.84)
 	if who == "harbinger":
@@ -1648,7 +1685,7 @@ func _boss_dead(f: Horde.Foe) -> void:
 			later(0.2 + i * 0.35, func(): fx.explosion(f.body_pos() + fx.rnd(3.0), 6.0, Color(1.0, 0.5, 0.15)))
 	sfx.duck(1.0)
 	for i in 9:
-		later(0.3 + i * 0.22, func(): fx.gib(f.body_pos() + fx.rnd(1.6), true, 1.6))
+		later(0.3 + i * 0.22, func(): fx.gib(f.body_pos() + fx.rnd(1.6 if not f.titan else 7.0), not f.titan, 1.6 if not f.titan else 3.4))
 	for i in 5 + int(wave / 5.0):
 		later(1.0 + i * 0.12, func(): pickups.drop("core", f.pos + fx.rnd(3.0) * Vector3(1, 0, 1)))
 
@@ -1656,6 +1693,8 @@ func _boss_dead(f: Horde.Foe) -> void:
 ## Your side's explosions: they never hurt you.
 func blast(at: Vector3, r: float, damage: float, cause: String) -> void:
 	fx.explosion(at, r)
+	if at.y < world.ground(at.x, at.z) + 2.0:
+		debris.rubble(at, r)
 	things.blast(at, r, damage)
 	horde.brood.shake(at, r, damage)
 	var d := player.global_position.distance_to(at)
@@ -1666,6 +1705,8 @@ func blast(at: Vector3, r: float, damage: float, cause: String) -> void:
 		var k := clampf(1.0 - (f.body_pos().distance_to(at) - 0.8) / r, 0.0, 1.0)
 		var dir := (f.pos - at).normalized()
 		horde.hurt(f, damage * (0.35 + 0.65 * k), cause, false, dir, 3.0)
+		if f.alive and k > 0.35 and randf() < 0.5:
+			horde.sever(f, randi() % 4, dir * 1.5)
 		if cause == "blast" and f.alive:
 			hud.number(f.head_pos(), damage * (0.35 + 0.65 * k), false, false)
 
@@ -1678,6 +1719,42 @@ func pop(at: Vector3, r: float, damage: float) -> void:
 	things.blast(at, r, damage)
 	for f: Horde.Foe in horde.around(at, r):
 		horde.hurt(f, damage, "blast", false, (f.pos - at).normalized(), 2.0)
+
+
+## Told once in a lifetime, at the moment it is of use.
+func coach(id: String, text: String, seconds := 6.5) -> void:
+	if Settings.hints and not progress.seen.has("c_" + id) and phase in [Phase.DEPLOY, Phase.DEFEND, Phase.MISSION, Phase.FALLBACK] and hud._hint_left <= 0.5:
+		progress.seen["c_" + id] = 1
+		hud.hint(text, seconds)
+
+
+var _slow := 0.0
+var _slow_to := 1.0
+var _last_us := 0
+
+## Time holds its breath for a moment. real seconds, at this share of the usual pace
+func slow_down(pace: float, seconds: float) -> void:
+	if Settings.slowmo and phase != Phase.TITLE:
+		_slow = maxf(_slow, seconds)
+		_slow_to = minf(_slow_to, pace) if _slow_to < 1.0 else pace
+
+
+func _pace(real: float) -> void:
+	if _slow > 0.0:
+		_slow -= real
+		Engine.time_scale = move_toward(Engine.time_scale, _slow_to, real * 9.0)
+	elif Engine.time_scale != 1.0:
+		_slow_to = 1.0
+		Engine.time_scale = move_toward(Engine.time_scale, 1.0, real * 3.5)
+
+
+## Somebody lost an arm or a leg to you.
+func limb_off(f: Horde.Foe, limb: int) -> void:
+	progress.count("limbs")
+	if f.alive:
+		hud.points("LEG OFF" if limb >= Horde.LEG_L else "ARM OFF", Color(1.0, 0.42, 0.30))
+		if limb >= Horde.LEG_L:
+			coach("crawl", "Without a leg they crawl. Use your KNIFE on anyone who is down: it ends them and gives you life back")
 
 
 ## Kills with each gun open up its camos.
@@ -1703,6 +1780,80 @@ func launch(at: Vector3, vel: Vector3, w: Dictionary) -> void:
 
 func missile(at: Vector3, r: float, damage: float, cause: String, from := Vector3.INF) -> void:
 	ordnance.missile(at, r, damage, cause, from)
+
+
+var _zap := -1.0
+
+## Electricity meets water: it runs through the whole puddle, and through everybody who stands in it.
+func electrify(at: Vector3, reach: float, damage: float, color := Color(0.45, 0.85, 1.0)) -> int:
+	if _zap > fx.clock or not world.wet_at(at.x, at.z) or at.y > world.ground(at.x, at.z) + 1.4:
+		return 0
+	_zap = fx.clock + 0.30
+	# The squares this water reaches, one after the other
+	var start := Vector2i(int((at.x + 256.0) * 0.5), int((at.z + 256.0) * 0.5))
+	var seen := {start: true}
+	var open_: Array[Vector2i] = [start]
+	var n := 0
+	while n < open_.size() and open_.size() < 90:
+		var c := open_[n]
+		n += 1
+		for o: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var q := c + o
+			if not seen.has(q) and Vector2(q - start).length() * 2.0 <= reach and world.wet_at(q.x * 2.0 - 255.0, q.y * 2.0 - 255.0):
+				seen[q] = true
+				open_.append(q)
+	var spots: Array[Vector3] = []
+	for c in open_:
+		var x := c.x * 2.0 - 255.0
+		var z := c.y * 2.0 - 255.0
+		spots.append(Vector3(x, world.ground(x, z) + 0.06, z))
+	for i in mini(int(14 * fx.amount) + 4, spots.size() * 2):
+		var a: Vector3 = spots[randi() % spots.size()] + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
+		var b: Vector3 = spots[randi() % spots.size()] + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
+		if a.distance_to(b) < 6.5:
+			later(randf() * 0.25, func(): fx.trail(a, b, color, 0.34, 0.11, 1.0 + randf()))
+	for i in mini(6, spots.size()):
+		fx.part(Fx.GLOW, spots[randi() % spots.size()] + Vector3(0, 0.1, 0), Vector3.ZERO, Vector2(2.2, 3.4), 0.30, Color(color, 0.35), true)
+	fx.light(at + Vector3(0, 0.8, 0), color, 7.0, reach + 6.0, 0.35)
+	sfx.play_at("tesla", at, 0.0, 0.08)
+	var hit := 0
+	for f: Horde.Foe in horde.around(at, reach + 1.0):
+		if f.alive and not f.kind.st.has("fly") and seen.has(Vector2i(int((f.pos.x + 256.0) * 0.5), int((f.pos.z + 256.0) * 0.5))) and f.pos.y < world.ground(f.pos.x, f.pos.z) + 0.8:
+			hit += 1
+			horde.hurt(f, damage, "arc", false, Vector3.ZERO, 0.0)
+			fx.sparkle(f.pos + Vector3(0, 0.5, 0), color, 3, 2.5)
+			if f.alive and f.kind.crawls and not f.crawl and f.state == Horde.MOVE:
+				f.state = Horde.HIT
+				f.t = 0.0
+				f.play(f.kind.clips.hit, 0.05)
+	if hit >= 3:
+		hud.points("SHORT CIRCUIT  x%d" % hit, color)
+		progress.count("zapped", hit)
+	return hit
+
+
+## The storm picks somebody out of the crowd.
+func bolt_from_the_blue(to := Vector3.INF) -> void:
+	var at := to
+	if at == Vector3.INF:
+		var some: Array[Horde.Foe] = []
+		for f in horde.foes:
+			var d := f.pos.distance_to(player.global_position)
+			if f.alive and not f.under and d > 11.0 and d < 48.0 and f.pos.y < world.ground(f.pos.x, f.pos.z) + 3.0:
+				some.append(f)
+		if some.is_empty():
+			return
+		at = some[randi() % some.size()].pos
+	fx.sky_bolt(at)
+	world.flash(1.0)
+	sfx.play_at("thunder", at + Vector3(0, 4, 0), 14.0, 0.05, 1.15)
+	sfx.play_at("blast", at, 2.0, 0.05, 1.3)
+	player.shake = minf(1.0, player.shake + clampf(0.9 - at.distance_to(player.global_position) / 50.0, 0.0, 0.6))
+	for f: Horde.Foe in horde.around(at, 4.5):
+		horde.hurt(f, 260.0 * horde.hp_scale, "blast", false, (f.pos - at).normalized(), 3.0)
+	things.blast(at, 4.0, 200.0)
+	_zap = -1.0
+	electrify(at, 12.0, 110.0 * horde.hp_scale, Color(0.70, 0.80, 1.0))
 
 
 ## Lightning that jumps on from f to its neighbours.
@@ -1767,7 +1918,7 @@ func burst_up(at: Vector3, r: float, damage: float) -> void:
 	sfx.play_at("burst_up", at, 7.0)
 	sfx.play_at("dig", at, 4.0)
 	fx.dust_ring(at, r * 1.6)
-	fx.mark(at, r * 0.9, 5, Color(0.04, 0.035, 0.03, 0.95), 16.0)
+	fx.mark(at, r * 0.9, Fx.BURNT, Color(0.30, 0.27, 0.25, 0.95), 16.0)
 	for i in 16:
 		fx.part(Fx.CHUNK, at + fx.rnd(0.9) * Vector3(1, 0.2, 1), fx.rnd(4.0) * Vector3(1, 0, 1) + Vector3(0, randf_range(5.0, 10.0), 0), Vector2(randf_range(0.18, 0.4), 0.2), 1.5, Color(0.17, 0.15, 0.13, 1.0), false, Vector3(1, 0, 0))
 	for i in 9:

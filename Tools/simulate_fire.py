@@ -1,6 +1,7 @@
-"""Fire and explosions, worked out as moving gas and laid out as film strips of 6 x 6 pictures:   python3 simulate_fire.py boom fire
+"""Fire and explosions, worked out as moving gas and laid out as film strips:   python3 simulate_fire.py boom fire
 
-A small solver for hot gas (advection, buoyancy, swirl, pressure) on a grid of about 1.4 million cells, seen from the side.
+A small solver for hot gas (advection, buoyancy, swirl, pressure) on a grid of two to seven million cells, seen from the side.
+The explosion is twice as fine as the barrel fire: it fills the screen. It has 56 pictures of 290 x 254, the fire 36 of 170 x 170.
 Godot/assets/fx/<name>.png   r: heat   g: smoke lit from above and the left   b: smoke in open shade   a: how solid
 The game picks the colours itself, so the same strip serves for petrol, plasma and every night's light."""
 import os, sys, math, time
@@ -8,10 +9,10 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.jo
 import numpy as np
 from numba import njit, prange
 from scipy.fft import dctn, idctn
-from scipy.ndimage import gaussian_filter, zoom
+from scipy.ndimage import gaussian_filter, map_coordinates
 from PIL import Image
 from noise3 import fbm, smooth
-OUT = os.path.join(HERE, "..", "Godot", "assets", "fx"); PX = 170
+OUT = os.environ.get("OUT", os.path.join(HERE, "..", "Godot", "assets", "fx")); SHARP = float(os.environ.get("SHARP", 1.5))
 
 
 @njit(parallel=True, fastmath=True, cache=True)
@@ -61,12 +62,15 @@ class Gas:
         glow = (heat * T_ * h * 2.6).sum(1); solid = (a * T_).sum(1); g = (a * T_ * lit).sum(1); b = (a * T_ * sky).sum(1); return [np.rot90(q) for q in (glow, g, b, solid)]
 
 
+def boom_wide(i): x = min(i / 26, 1); return .54 + .46 * x * x * (3 - 2 * x)          # the picture steps back as the cloud grows; shaders/boom.gdshaderinc undoes it
+
+
 def boom():
-    n = (144, 112, 132); g = Gas(n, 7.8); p = np.stack([g.x.ravel(), g.y.ravel(), g.z.ravel()], 1); nz = fbm(p * 1.5, 1, 4, 3).reshape(n); nz2 = fbm(p * 3.4 + 9, 1, 3, 5).reshape(n); nz3 = fbm(p * 2.2 + 30, 1, 3, 8).reshape(n); r = np.sqrt(g.x ** 2 + g.y ** 2 + (g.z - .15) ** 2); ball = smooth(.10, -.14, r - .74 - nz * .80 - nz2 * .25).astype(np.float32); g.T = (ball * np.clip(1.75 + 2.6 * nz3 + 1.4 * nz2, .5, 2.8)).astype(np.float32); g.S = ball * (.55 + .8 * nz2.astype(np.float32)); k = 17.5 * (1 + 2.0 * nz) * ball
-    g.u, g.v, g.w = [(q * k / np.maximum(r, .15) * np.minimum(r / .5, 1)).astype(np.float32) for q in (g.x, g.y, g.z * 1.1 + .1)]; F = []; dt = 1 / 60
-    for i in range(100):
-        t = i * dt; g.step(dt, 10.5, 8.0, 1.30 if t < .45 else 2.4, .25 if t < .8 else 1.3, 30 * math.exp(-t / .05), 3.0 * math.exp(-t / .5) + .5); g.S += np.clip(.62 - np.abs(g.T - .50) * 1.35, 0, 1) * dt * 5.0 * (t < .7); F.append(g.look(6.5)) if i % 2 == 1 else None
-    pick = np.round((len(F) - 1) * np.linspace(0, 1, 36) ** 1.30).astype(int); film([F[i] for i in pick], "boom", fade=10)
+    n = tuple(int(q * SHARP) // 2 * 2 for q in (144, 112, 132)); g = Gas(n, 7.8); p = np.stack([g.x.ravel(), g.y.ravel(), g.z.ravel()], 1); nz = fbm(p * 1.5, 1, 4, 3).reshape(n); nz2 = fbm(p * 3.4 + 9, 1, 3, 5).reshape(n); nz3 = fbm(p * 2.2 + 30, 1, 3, 8).reshape(n); r = np.sqrt(g.x ** 2 + g.y ** 2 + (g.z - .15) ** 2); ball = smooth(.10, -.14, r - .74 - nz * .70 - nz2 * .25).astype(np.float32); g.T = (ball * np.clip(1.95 + 2.2 * nz3 + 1.3 * nz2, .8, 2.9)).astype(np.float32); g.S = ball * (.50 + .8 * nz2.astype(np.float32)); k = 17.0 * (1 + 1.9 * nz) * ball
+    g.u, g.v, g.w = [(q * k / np.maximum(r, .15) * np.minimum(r / .5, 1)).astype(np.float32) for q in (g.x, g.y, g.z * 1.25 + .15)]; F = []; dt = 1 / 60; steps = 116
+    for i in range(steps):
+        t = i * dt; g.step(dt, 15.0 if t < .6 else 9.0, 8.5, 1.02 if t < .55 else 1.9, .22 if t < .8 else 1.25, 30 * math.exp(-t / .05), 3.0 * math.exp(-t / .5) + .5); g.S += np.clip(.62 - np.abs(g.T - .50) * 1.35, 0, 1) * dt * 5.0 * (t < .8); F.append(g.look(6.5)) if i % 2 == 1 else None
+    pick = np.round((len(F) - 1) * np.linspace(0, 1, 56) ** 1.25).astype(int); film([F[i] for i in pick], "boom", fade=14, cell=(290, 254), across=7, wide=[boom_wide(i) for i in range(56)], side=2048)
 
 
 def fire():
@@ -74,19 +78,19 @@ def fire():
     for i in range(330):
         t = i * dt; q = fbm(np.stack([g.x[:, :, 0].ravel() * 3, g.y[:, :, 0].ravel() * 3, np.full(n[0] * n[1], t * 4)], 1), 1, 3, 2).reshape(n[0], n[1]); src = (smooth(.12, -.10, r[:, :, 0] - .40 - q * .5) * np.clip(.65 + 1.4 * q, 0, 1.5))[:, :, None] * smooth(.16, .02, g.z[:1, :1, :]); src = src.astype(np.float32); g.T = np.maximum(g.T, src * 1.5); g.S = np.maximum(g.S, src * .16); g.w += src * dt * 14; g.u += (dt * .30 * smooth(.4, 2, g.z)).astype(np.float32); g.step(dt, 8.5, 2.6, 1.15, 1.2, 1.0, .5); g.S += np.clip(.55 - np.abs(g.T - .32) * 2.0, 0, 1) * dt * .8
         if i >= 110 and i % 4 == 0: F.append(g.look(4.0))
-    N = 36; L = len(F) - N; film([[a * (1 - k) + b * k for a, b in zip(F[i], F[i + N])] if (k := max(0, 1 - i / L) if L > 0 else 0) > 0 else F[i] for i in range(N)], "fire", loop=True)
+    N = 36; L = len(F) - N; film([[a * (1 - k) + b * k for a, b in zip(F[i], F[i + N])] if (k := max(0, 1 - i / L) if L > 0 else 0) > 0 else F[i] for i in range(N)], "fire")
 
 
-def film(F, name, fade=0, loop=False):
-    H, W = F[0][0].shape; m = max(H, W); sheet = np.zeros((6 * PX + 4, 6 * PX + 4, 4)); hot = np.percentile(np.stack([f[0] for f in F[:12]]), 99.6); hot = max(hot, .25)
+def film(F, name, fade=0, cell=(170, 170), across=6, wide=1.0, side=1024):
+    """Lay the pictures out in rows. cell: pixels of one, wide: how much of the width each one shows, standing on the ground"""
+    H, W = F[0][0].shape; cw, ch = cell; sheet = np.zeros((side, side, 4)); hot = np.percentile(np.stack([f[0] for f in F[:12]]), 99.6); hot = max(hot, .25)
     for i, f in enumerate(F):
-        im = np.zeros((m, m, 4)); x0 = (m - W) // 2; im[m - H:, x0:x0 + W] = np.stack([f[0] / hot, f[1], f[2], f[3]], -1); k = PX / m; q = np.stack([zoom(gaussian_filter(im[..., c], .35 if k > 1 else .30 / k), k, order=1)[:PX, :PX] for c in range(4)], -1)
-        if q.shape[0] < PX: q = np.pad(q, ((PX - q.shape[0], 0), (0, PX - q.shape[1]), (0, 0)))
-        if fade and i >= 36 - fade: q *= (36 - i) / (fade + 1)
-        e = np.minimum.reduce([np.arange(PX)[None, :] * np.ones((PX, 1)), PX - 1 - np.arange(PX)[None, :] * np.ones((PX, 1)), np.arange(PX)[:, None] * np.ones((1, PX))]); q *= np.clip((e - 1) / 7, 0, 1)[..., None]; q[-12:] *= np.linspace(1, .0, 12)[:, None, None] ** .7
-        if not loop and fade: q[..., :] *= 1
-        y, x = (i // 6) * PX + 2, (i % 6) * PX + 2; sheet[y:y + PX, x:x + PX] = q
-    sheet[..., 0] = np.sqrt(np.clip(sheet[..., 0], 0, 1)); sheet = sheet[:1024, :1024]; Image.fromarray((np.clip(sheet, 0, 1) * 255 + .5).astype(np.uint8)).save(f"{OUT}/{name}.png"); print(name, sheet.shape, "hot %.2f" % hot, flush=True)
+        m = max(H, W) * (wide[i] if isinstance(wide, list) else wide); kx = cw / m; X, Y = np.meshgrid((np.arange(cw) + .5) / kx + (W - m) / 2 - .5, H - (ch - np.arange(ch) - .5) / kx - .5)
+        q = np.stack([map_coordinates(gaussian_filter(np.pad(c, 2), .35 if kx > 1 else .30 / kx), [Y + 2, X + 2], order=1, mode="constant") for c in (f[0] / hot, f[1], f[2], f[3])], -1)
+        if fade and i >= len(F) - fade: q *= (len(F) - i) / (fade + 1)
+        ex, ey = np.minimum(np.arange(cw), cw - 1 - np.arange(cw)), np.arange(ch); q *= np.clip((np.minimum(ex[None, :], ey[:, None]) - 1) / 7, 0, 1)[..., None]; q[-12:] *= np.linspace(1, .0, 12)[:, None, None] ** .7
+        y, x = (i // across) * ch + 2, (i % across) * cw + 2; p = sheet[y:y + ch, x:x + cw]; p[:] = q[:p.shape[0], :p.shape[1]]
+    sheet[..., 0] = np.sqrt(np.clip(sheet[..., 0], 0, 1)); Image.fromarray((np.clip(sheet, 0, 1) * 255 + .5).astype(np.uint8)).save(f"{OUT}/{name}.png"); print(name, sheet.shape, "hot %.2f" % hot, flush=True)
 
 
 if __name__ == "__main__":

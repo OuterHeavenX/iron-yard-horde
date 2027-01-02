@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, ambient_light_disabled;
 #include "world.gdshaderinc"
+#include "air.gdshaderinc"
 
 // Walls with windows. Nothing here is a picture of a window: each one is worked out where you look, as a recess
 // with a frame and glass, and a room behind it. UV is in metres from the wall's lower left corner.
@@ -257,4 +258,5 @@ void fragment() {
 	vec3 fn = bumped(nm.rg, NORMAL, TANGENT, BINORMAL, INV_VIEW_MATRIX);
 	vec3 e2 = alb * ao * (baked.rgb / (1.0 + baked.rgb * 1.2) * lamp_power + sky_ambient(fn) * (0.34 + 0.86 * baked.a));
 	EMISSION = e2 + emit + alb * ao * flashes(fw, fn, CAMERA_POSITION_WORLD);
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

@@ -15,7 +15,20 @@ This is a separate game next to the original Iron Yard. Nothing in the original 
 - **On the way:** twelve kinds of side jobs, supply pods, a looter to chase, meteors with alien cores, named elites, five power-ups, and fuel barrels and cars that blow up.
 - **A boss every fifth wave:** the Matriarch, the Harbinger (it flies) and the Colossus take turns.
 - **Screamers** call in more of them until you silence them, **burrowers** come up under your feet.
+- **The Titan,** as tall as the houses, walks through the avenues every few waves from wave 5 on. It flattens cars and throws them at you; a red ring shows where the next one lands. You can run from it, or bring it down.
+- **Storms with real lightning,** which strikes the crowd, runs through the puddles and lights the whole street.
 - **Ten kill streaks,** from UAV at 10 kills to the nuke at 150.
+
+## How you fight
+
+Everything is on the same buttons as before.
+
+- **Arms and legs come off.** Without an arm they hit weaker, without a leg they fall and crawl after you.
+- **Slide:** run and tap CROUCH. Whoever stands in the way goes down.
+- **Climb:** jump at a van, a container or a wall up to 2.7 m high.
+- **Quick reload:** tap RELOAD again in the blue part of the ring. The reload is done at once and half a magazine hits 30 % harder. Miss it and you fumble.
+- **Finishers:** the KNIFE pulls you to whoever is in front of you, and ends anyone who is down, staggering or nearly dead. That gives you a little health back.
+- **Fire and water:** wrecks and spilt fuel burn for a while, and so does everybody who walks through them. Electricity runs through puddles.
 
 ## The Ironclad
 
@@ -81,6 +94,11 @@ Everything below is in `Godot/scripts/`.
 | Missions, twists, elites and surprises | `LIST`, `TWISTS`, `AFFIX` and `event()` in `missions.gd` |
 | Side jobs and what they pay | `LIST` in `jobs.gd` |
 | Barrels, cars and nests blowing up | `things.gd` |
+| The Titan | `titan.gd` |
+| Fires, flying car parts, sparks and blood | `blaze.gd`, `debris.gd`, `fx.gd` |
+| Arms and legs coming off, crawlers | `maim()`, `sever()` and what follows in `horde.gd` |
+| Sliding, climbing, quick reload, finishers | `_bowl()`, `_climb()`, `_quick()`, `_finisher()` in `player.gd` |
+| Light in the air | `air.gd`, and for each night `weather.gd` |
 | Buildings, their prices and what they do | `LIST` in `base.gd` |
 | Gun parts, camos, perks, rarities, legendary powers | `gunsmith.gd` |
 | How often guns drop | `from_kill()` in `loot.gd` |
@@ -94,7 +112,7 @@ Everything below is in `Godot/scripts/`.
 | The five nights (light, fog, rain) | `NIGHTS` in `weather.gd` |
 | Touch button places and sizes | `touch.gd` |
 
-The most enemies alive at once is 70 on Low, 105 on Medium and 150 on High. "Auto" measures the phone the first time and picks one of the three. If you change the graphics a lot, raise `LOOK` in `settings.gd` by one, so that every phone is measured again.
+There are four levels of detail: Low, Medium, High and Ultra. The most enemies alive at once is 70, 105, 150 and 160. Ultra, for the newest phones, adds puddles that mirror what is really there, soft shadows in every corner, smoke that melts into walls and blasts that bend the air. "Auto" measures the phone the first time and picks one of the four. If you change the graphics a lot, raise `LOOK` in `settings.gd` by one, so that every phone is measured again.
 
 ## Making the art again
 
@@ -111,6 +129,7 @@ You only need this to change models or the map. Work files go into a `build/` fo
 | Trophies, medals | `build_trophies.py`, `build_medals.py` (`pack_trophies.py` packs pictures of the statues, taken in the game, for the trophies page) |
 | Gear page | `build_soldier.py`, `build_soldier.py icons`, `pack_gear_art.py` |
 | Fire and explosions | `simulate_fire.py boom fire`, `make_fx.py` |
+| Light in the air, puddles, the colours of each night | `bake_air.py`, `bake_puddles.py`, `make_grades.py` |
 | Sounds | `synth_sounds.py`, then `make_sounds.py` (one name rebuilds one sound: `make_sounds.py shot`). `collect_sounds.py` and `collect_more.py` cut the recordings |
 | Vehicles | `build_cars.py`, then in `Godot/` the script `make_cars.gd`, then the last two steps of the map |
 | Map | `make_textures.py`, `make_pages.py`, `world_gen.py`, `bake_world.py`, `export_world.py`, then in `Godot/` the scripts `make_world.gd` and `squeeze_world.gd`, then `join_layers.py` and `pack_world_textures.py` |

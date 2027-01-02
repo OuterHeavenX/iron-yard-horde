@@ -171,6 +171,9 @@ func award(id: String, of_chain := false) -> void:
 		return
 	_rest[id] = float(REST.get(id, 0.5))
 	var m: Array = LIST[id]
+	if id in ["massacre", "slaughter", "extinction", "demolition", "boss", "elite"] and float(_rest.get("slow", 0.0)) <= 0.0:
+		_rest["slow"] = 9.0
+		game.slow_down(0.28, 0.42)       # let them see that
 	game.progress.count("m_" + id)
 	game.progress.count("medals")
 	game.run.medals = int(game.run.get("medals", 0)) + 1

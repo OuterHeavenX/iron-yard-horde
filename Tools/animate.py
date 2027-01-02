@@ -168,6 +168,44 @@ class Zed:
         d = self.lying(False); e = d.copy(); e.root = d.root + [0, 0, .04 * self.k]
         return keys([(0, a, "io"), (.14, b, "out"), (.36, k, "in_"), (.48, k, "lin"), (.76, d, "in_"), (.84, e, "out"), (.93, d, "in_"), (1, d, "lin")], t)
 
+    def drag(self, t, lunge=0.0, sink=0.0):
+        """On its belly, hauling itself along on its arms; whatever is left of the legs trails behind."""
+        k = self.k; r = self.r.rest; i = self.r.i; p = self.r.pose(); w = sin(2 * np.pi * t); up = 1 - sink
+        p.root = np.array([.02 * w * k, .34 * k, (.155 + .012 * abs(w)) * k - self.hip])
+        p.set("pelvis", -84, 7 * w, 9 * w); p.set("spine_01", 13 * up + 5 * lunge, 5 * w, -4 * w); p.set("spine_02", 13 * up + 7 * lunge, 4 * w, -6 * w); p.set("spine_03", 8 * up + 6 * lunge, 3 * w, -6 * w)
+        p.set("neck", 20 * up - 6 * lunge, 4 * w, 7 * w); p.set("head", 26 * up - 8 * lunge, 6 * w, 9 * w)
+        for s, off in (("l", 0.0), ("r", .5)):
+            x = 1 if s == "l" else -1; ph = saw(t + off); S = p.P[i[f"upperarm_{s}"]]
+            if ph < .62: y, z = -.50 + .56 * ph / .62, .035
+            else: u = sm((ph - .62) / .38); y, z = .06 - .56 * u, .035 + .15 * sin(np.pi * u)
+            p.ik(f"upperarm_{s}", f"lowerarm_{s}", self.wr[s], np.array([(.27 + .05 * sin(np.pi * ph)) * x * k, S[1] + y * k, z * k]), np.array([.9 * x, .5, .55])); p.turn(f"hand_{s}", -20, 0, 0)
+            q = sin(2 * np.pi * (t + off)); p.aim(f"thigh_{s}", r[i[f"calf_{s}"]] - r[i[f"thigh_{s}"]], (.16 * x, .97, -.04 + .05 * q)); p.aim(f"calf_{s}", r[i[f"foot_{s}"]] - r[i[f"calf_{s}"]], ((.05 + .10 * q) * x, 1, -.05))
+        return p
+
+    def drag_attack(self, t):
+        """Rears up on one arm and rakes with the other."""
+        def claw(p, y, z, out=.16): p.ik("upperarm_r", "lowerarm_r", self.wr["r"], p.P[self.r.i["upperarm_r"]] * [1, 1, 0] + np.array([-out + .10, y, z]) * self.k, np.array([-.8, .3, .6])); return p
+        a = self.drag(.55); b = claw(self.drag(.55, 1.6), -.16, .86, .30); c = claw(self.drag(.55, .7), -.66, .22, .02); d = claw(self.drag(.55, .1), -.52, .05)
+        return keys([(0, a, "io"), (.34, b, "out"), (.52, c, "in_"), (.64, d, "out"), (1, a, "io")], t)
+
+    def drag_death(self, t):
+        a = self.drag(.2); b = self.drag(.2, 1.2); c = self.drag(.2, 0, 1.0); c.turn("head", -14, 0, 20)
+        return keys([(0, a, "io"), (.28, b, "out"), (.72, c, "in_"), (1, c, "lin")], t)
+
+    def trip(self, t):
+        """Its leg is gone from under it."""
+        a = self.stand(18, .06); b = self.stand(46, .44, 9, -12, (-6, 8, 0), (0, -.14)); c = self.drag(.05, -.4, .7)
+        self.leg(a, "l", (.03, .10, 0), 0, 12); self.leg(a, "r", (.03, -.10, 0), 0, 20); self.leg(b, "l", (.05, .12, 0), 0, 12); self.leg(b, "r", (.05, -.38, .08), -50, 20)
+        for p, f, u in ((a, .26, -.32), (b, .46, -.34)): self.arm(p, "l", (.14, f, u), (.8, .4, -.5)); self.arm(p, "r", (.18, f - .06, u), (.8, .4, -.5))
+        return keys([(0, a, "io"), (.34, b, "in_"), (.70, c, "in_"), (1, self.drag(0), "io")], t)
+
+    def getup(self, t):
+        """Up again from its back."""
+        a = self.lying(True); b = self.stand(6, .80, 5, 10, (10, 6, 0), (0, .46)); c = self.stand(46, .44, -6, -8, (20, 0, 0), (0, .16)); d = self.walk(0)
+        self.leg(b, "l", (.10, .02, .0), 20, 16); self.leg(b, "r", (.08, -.14, .0), 0, 20); self.leg(c, "l", (.06, .12, 0), 0, 14); self.leg(c, "r", (.05, -.16, 0), -14, 20)
+        self.arm(b, "l", (.34, -.20, -.44), (.8, -.4, -.5)); self.arm(b, "r", (.36, -.14, -.46), (.8, -.4, -.5)); self.arm(c, "l", (.12, .24, -.46), (.8, .4, -.5)); self.arm(c, "r", (.16, .20, -.44), (.8, .4, -.5))
+        return keys([(0, a, "io"), (.36, b, "io"), (.66, c, "io"), (1, d, "io")], t)
+
     def spawn(self, t):
         """Claws its way out of the ground."""
         k = self.k; deep = self.hip * 2.0
@@ -219,6 +257,7 @@ def zombie_clips(kind, rig):
     else: C += [("walk", walk, 1.40, 24, True, .88 / .62 / 1.40 * z.k), ("run", lambda t: z.run(t, 1.16, 36 if fast else 30, .36), .60 if fast else .66, 16, True, 1.16 / .36 / (.60 if fast else .66) * z.k)]
     C += [("attack", z.slam if big else z.attack, 1.55 if big else .95, 24 if big else 18, False, 0), ("attack2", z.attack2, 1.1 if big else .85, 16, False, 0), ("hit", z.hit, .42, 9, False, 0),
           ("death", z.death, 1.15 if big else .95, 24, False, 0), ("death2", z.death2, 1.5 if big else 1.25, 26, False, 0), ("spawn", z.spawn, 1.7, 28, False, 0), ("climb", z.climb, .85, 14, True, 0)]
+    if not big: C += [("trip", z.trip, .72, 14, False, 0), ("crawl", z.drag, 1.25, 22, True, .56 / .62 / 1.25 * z.k), ("crawl_attack", z.drag_attack, .85, 16, False, 0), ("crawl_death", z.drag_death, .55, 10, False, 0), ("getup", z.getup, 1.15, 20, False, 0)]
     if big: C.append(("roar", z.roar, 2.0, 26, False, 0))
     if tall: C.append(("scream", z.scream, 2.4, 36, False, 0))
     return C

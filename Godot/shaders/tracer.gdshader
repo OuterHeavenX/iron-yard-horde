@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 // Bullet trails and lightning. x column: from, y column: to, origin unused. Drawn as a ribbon facing you.
-uniform float now;
+#include "born.gdshaderinc"
 uniform sampler2D sheet : source_color, filter_linear_mipmap;
 varying vec4 c;
 varying float style;
@@ -9,7 +9,7 @@ void vertex() {
 	vec3 a = MODEL_MATRIX[0].xyz;
 	vec3 b = MODEL_MATRIX[1].xyz;
 	float width = MODEL_MATRIX[2].x;
-	float age = now - INSTANCE_CUSTOM.x;
+	float age = age_of(INSTANCE_CUSTOM.x, INSTANCE_CUSTOM.w);
 	float k = age / INSTANCE_CUSTOM.y;
 	style = INSTANCE_CUSTOM.z;
 	if (k < 0.0 || k > 1.0) {
@@ -38,7 +38,7 @@ void fragment() {
 		float g = exp(-y * y * 9.0) * (0.25 + 0.75 * UV.x);
 		ALBEDO = (c.rgb * g + vec3(1.0) * exp(-y * y * 60.0) * UV.x) * c.a;
 	} else {
-		vec2 u = vec2(fract(UV.x * style + now * 7.0), UV.y);
+		vec2 u = vec2(fract(UV.x * style + now.y * 7.0), UV.y);
 		float bolt = texture(sheet, vec2(0.25, 0.75) + (u * 0.96 + 0.02) * 0.25).a;
 		ALBEDO = (c.rgb * bolt * 2.2 + vec3(1.0) * bolt * bolt * 0.8 + c.rgb * exp(-y * y * 7.0) * 0.22) * c.a;
 	}

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, unshaded, shadows_disabled;
 #include "world.gdshaderinc"
+#include "air.gdshaderinc"
 
 // The houses beyond the edge of the map: the same walls and windows, worked out the short way. Nobody gets near them.
 varying flat vec4 fac;
@@ -36,4 +37,5 @@ void fragment() {
 		vec3 room = mix(vec3(1.0, 0.58, 0.24), vec3(1.0, 0.76, 0.46), step(0.45, fract(h.x * 131.7))) * on * (0.32 + 0.30 * fract(h.x * 131.7));
 		ALBEDO = mix(wall * lit, vec3(0.035, 0.036, 0.045) + lit * 0.05 + room, glass);
 	}
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, ambient_light_disabled;
+#include "air.gdshaderinc"
 // Chain-link fence, drawn from its UVs (one unit = 2 m)
 global uniform sampler2D light_grid : filter_linear, repeat_disable;
 global uniform vec4 world_rect;
@@ -22,4 +23,5 @@ void fragment() {
 	ROUGHNESS = 0.5;
 	AO = lg.a;
 	EMISSION = ALBEDO * (lg.rgb * lg.rgb * 4.0 * lamp_power + vec3(0.30, 0.30, 0.45) * lg.a);
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

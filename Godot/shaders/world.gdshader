@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, ambient_light_disabled;
 #include "world.gdshaderinc"
+#include "air.gdshaderinc"
 
 void vertex() {
 	layer = floor(UV2.x + 0.001);
@@ -43,4 +44,5 @@ void fragment() {
 		e += a.rgb * a.a * (0.9 + 0.4 * sin(TIME * 1.3 + UV.x * 1.7 + UV.y * 2.3));
 	}
 	EMISSION = frosted(e + ALBEDO * flashes(fw, fn, CAMERA_POSITION_WORLD), fw, fn);
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

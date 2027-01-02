@@ -7,6 +7,8 @@ global uniform vec4 flash_b_col;
 global uniform vec4 beacon;           // the nearest police light, turning
 global uniform vec4 beacon_col;
 global uniform vec4 flash_gun;        // your own muzzle: colour, reach
+global uniform vec4 pyre;             // the nearest burning wreck, flickering (see blaze.gd)
+global uniform vec4 pyre_col;
 
 vec3 flash_at(vec4 f, vec3 c, vec3 p, vec3 n) {
 	if (c.r + c.g + c.b < 0.002) return vec3(0.0);        // off, as most of them are most of the time
@@ -30,7 +32,7 @@ vec3 torch(vec3 p, vec3 n) {
 	float beam = k * k * 0.55 + smoothstep(0.962, 0.990, c) * 0.60;
 	beam *= 0.93 + 0.07 * sin(acos(min(c, 1.0)) * 150.0);          // the rings of a cheap reflector
 	float far = 1.0 - l / torch_pos.w;
-	float close = 0.16 + 0.84 * smoothstep(0.5, 7.0, l);           // your eyes get used to a wall right in front of you
+	float close = 0.30 + 0.70 * smoothstep(0.5, 5.5, l);           // your eyes get used to a wall right in front of you
 	float s = torch_dir.w * close * beam * far * far / (0.45 + l * 0.085) * (0.12 + 0.88 * max(0.0, -dot(n, d)));
 	return vec3(1.0, 0.94, 0.82) * (s / (1.0 + 0.78 * s));          // never bleaches what it shines on
 }
@@ -51,5 +53,5 @@ vec3 frosted(vec3 col, vec3 p, vec3 n) {
 
 // Everything in world space
 vec3 flashes(vec3 p, vec3 n, vec3 eye) {
-	return torch(p, n) + flash_at(flash_a, flash_a_col.rgb, p, n) + flash_at(flash_b, flash_b_col.rgb, p, n) + flash_at(beacon, beacon_col.rgb, p, n) + flash_at(vec4(eye, flash_gun.w), flash_gun.rgb, p, n);
+	return torch(p, n) + flash_at(flash_a, flash_a_col.rgb, p, n) + flash_at(flash_b, flash_b_col.rgb, p, n) + flash_at(beacon, beacon_col.rgb, p, n) + flash_at(pyre, pyre_col.rgb, p, n) + flash_at(vec4(eye, flash_gun.w), flash_gun.rgb, p, n);
 }

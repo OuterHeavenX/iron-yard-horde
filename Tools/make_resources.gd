@@ -37,6 +37,9 @@ func _initialize() -> void:
 		ResourceSaver.save(ImageTexture.create_from_image(img), "%s%s_anim.res" % [DST, kind], ResourceSaver.FLAG_COMPRESS)
 		out[kind] = {"clips": c.clips, "height": c.height, "head_radius": c.head_radius, "head_bone": c.head_bone, "neck": c.head_rest, "frames": c.frames, "bones": c.bones,
 			"head": _round(part.call("head").to_float32_array()), "body": _round(part.call("body").to_float32_array())}
+		if not (c.joints as Array).is_empty():
+			out[kind]["joints"] = c.joints
+			out[kind]["limbs"] = c.limbs
 		print(kind, " ok")
 	var f := FileAccess.open(DST + "creatures.json", FileAccess.WRITE)
 	f.store_string(JSON.stringify(out))

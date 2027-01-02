@@ -3,6 +3,8 @@ render_mode cull_back, ambient_light_disabled;
 #define FLAT_ANGLE
 #include "world.gdshaderinc"
 #include "street.gdshaderinc"
+#include "street_wet.gdshaderinc"
+#include "air.gdshaderinc"
 
 // Pavements and road paint: lit from the same image as the ground they lie on, and just as wet
 varying vec3 wp;
@@ -28,9 +30,9 @@ void fragment() {
 	float mid = smoothstep(0.12, 0.31, texture(albedo_arr, vec3(wp.zx * 0.047 + 0.3, 5.0)).g);
 	vec3 col = a.rgb * tint * (0.60 + 0.42 * mid);
 	col = col / (1.0 + col * col * 1.6);
-	float low = mid * 0.62 + big * 0.38 - dot(a.rgb, vec3(0.16));
-	float sheen = clamp(clamp(wet, 0.0, 1.4) * smoothstep(0.15, 0.62, low), 0.0, 1.0) * step(0.9, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
-	float puddle = smoothstep(0.76 - 0.13 * wet, 0.83 - 0.12 * wet, low) * sheen;
+	vec2 water = street_wet(wp.xz, big, mid, vec4(0.0), 1.0, wet, a.rgb) * step(0.9, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
+	float sheen = water.y;
+	float puddle = water.x;
 	col *= 1.0 - 0.38 * sheen;
 	vec2 bump = mix(n.rg, vec2(0.5), puddle * 0.85);
 	vec3 nw = bumped(bump, NORMAL, TANGENT, BINORMAL, INV_VIEW_MATRIX);
@@ -45,10 +47,12 @@ void fragment() {
 	vec3 mir = vec3(0.0);
 	float shine = max(puddle, sheen * 0.45);
 	if (shine > 0.03) {
-		vec3 r = reflect(normalize(wp - CAMERA_POSITION_WORLD), normalize(mix(vec3(0.0, 1.0, 0.0), nw, 0.35)));
+		vec2 soft = (textureGrad(nre_arr, vec3(UV, layer), dFdx(UV) * 7.0, dFdy(UV) * 7.0).rg - 0.5) * mix(0.45, 0.10, puddle);
+		vec3 r = reflect(normalize(wp - CAMERA_POSITION_WORLD), normalize(vec3(soft.x, 1.0, soft.y)));
 		float fr = 0.035 + 0.965 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.2);
 		vec3 seen = mirrors > 0.5 && view_dist < 70.0 && fr * shine > 0.018 ? street_mirror(wp, r, mix(0.55, 0.08, puddle), air) : sky_mirror(vec3(r.x, max(r.y, 0.03), r.z), 2.0);
 		mir = seen * fr * shine * (0.35 + 0.65 * lg.a);
 	}
 	EMISSION = frosted(col * (lamps + air * lg.a + flashes(wp, nw, CAMERA_POSITION_WORLD)) + mir, wp, nw);
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, ambient_light_disabled, unshaded, shadows_disabled;
 #include "world.gdshaderinc"
+#include "air.gdshaderinc"
 
 // Ivy on the walls: cut-out leaves that stir a little
 varying vec3 wp;
@@ -24,4 +25,5 @@ void fragment() {
 	vec3 lamps = lg.rgb * lg.rgb * 4.0 * lamp_power;
 	lamps = lamps / (1.0 + lamps * 0.35) * exp(-max(0.0, wp.y - 5.0) * 0.16);
 	ALBEDO = a.rgb * tint * (lamps * 0.6 + sky_ambient(nw) * (0.4 + 0.7 * lg.a) + flashes(wp, nw, CAMERA_POSITION_WORLD));
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

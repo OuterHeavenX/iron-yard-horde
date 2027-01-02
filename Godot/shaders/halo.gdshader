@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+#include "air.gdshaderinc"
 // Soft glow around lamps and alien light. COLOR: light colour
 varying vec3 c;
 void vertex() {
@@ -10,6 +11,7 @@ void vertex() {
 	v.xyz *= 1.0 - min(0.6 / d, 0.4);        // step in front of the lamp glass
 	v.xy += VERTEX.xy * s * (0.7 + d * 0.012);
 	c = COLOR.rgb * (1.0 - smoothstep(160.0, 260.0, d)) * smoothstep(1.0, 6.0, d);
+	c *= air_view(v.xyz, PROJECTION_MATRIX).a;
 	POSITION = PROJECTION_MATRIX * v;
 }
 void fragment() {

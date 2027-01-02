@@ -51,6 +51,7 @@ var _cam: Camera3D
 var _was: Camera3D
 var _smoke := 0.0
 var _stamped := {}                 # the walking grid under the buildings, as it was
+var _sample := false               # everything is on show, while the game loads
 
 
 func setup(g: Node) -> void:
@@ -315,6 +316,7 @@ func spot(id: String, mark: String, i := 0) -> Array:
 
 ## Everything at once, for the loading screen
 func sample(on: bool) -> void:
+	_sample = on
 	for g: MeshInstance3D in _ghosts.values():
 		g.visible = on
 	if on:
@@ -327,6 +329,8 @@ func sample(on: bool) -> void:
 # ---------------------------------------------------------------- every frame
 
 func tick(dt: float) -> void:
+	if _sample:
+		return
 	if not _job.is_empty():
 		_build(dt)
 		return

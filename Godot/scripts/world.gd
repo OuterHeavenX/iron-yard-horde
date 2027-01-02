@@ -25,6 +25,7 @@ var reach: PackedByteArray      # 512 x 512, 1 where the horde can get to
 var flows: PackedByteArray      # one 256 x 256 direction field for each anchor
 var steps: PackedByteArray      # 512 x 512, one bit for each of the eight ways out of a cell
 var soil: PackedByteArray
+var puddles := PackedByteArray()    # how low the street lies, in squares of 2 m (Tools/bake_puddles.py)
 var room: PackedByteArray           # how many half metres of clear ground there are around each 2 m square
 var thunder: Callable
 var lattice: PackedByteArray    # 129 x 129 int16 ground heights
@@ -35,6 +36,8 @@ var storm := 0.0
 var storm_wait := 6.0
 var weather: Weather
 var cars: Cars
+var air: Air
+var _lens: MeshInstance3D         # soft shadows in every corner (ULTRA)
 
 
 ## Puts the map together. A coroutine: pass a function to hear how far along it is.
@@ -56,6 +59,7 @@ func build(collision := true, told := Callable()) -> void:
 	steps = blob.slice(o, o + 512 * 512)
 	o += 512 * 512
 	soil = blob.slice(o, o + 65536)
+	puddles = FileAccess.get_file_as_bytes("res://assets/world/puddles.bin")
 	o += 65536
 	room = blob.slice(o)
 	for a in data.anchors:
@@ -69,6 +73,9 @@ func build(collision := true, told := Callable()) -> void:
 	add_child(cars)
 	cars.setup(self)
 	apply_quality(Settings.level())
+	air = Air.new()
+	add_child(air)
+	air.setup(self)
 	weather = Weather.new()
 	add_child(weather)
 	weather.setup(self)
@@ -81,7 +88,7 @@ func build(collision := true, told := Callable()) -> void:
 ## `told` is called after every layer, so a loading bar can move.
 func load_textures(q: int, told := Callable()) -> void:
 	# A phone's screen is too small to tell 768 from 1024, and that saves it 130 MB and a few seconds
-	var size: int = [512, 768, 768 if Settings.is_phone() else 1024][q]
+	var size: int = [512, 768, 768 if Settings.is_phone() else 1024, 1024][q]
 	if size == tex_size:
 		return
 	var f := FileAccess.open("res://assets/world/layers.bin", FileAccess.READ)
@@ -110,7 +117,7 @@ func load_textures(q: int, told := Callable()) -> void:
 	alb = arrays[0]
 	nre = arrays[1]
 	tex_size = size
-	for k: String in PAINTED + (["far"] as Array[String]):
+	for k: String in PAINTED + (["far", "mirror", "mirror_floor"] as Array[String]):
 		if mats.has(k):
 			mats[k].set_shader_parameter("albedo_arr", alb)
 			mats[k].set_shader_parameter("nre_arr", nre)
@@ -142,6 +149,28 @@ func _materials() -> void:
 	mats["decal"] = mats["litter"]
 	mats["card"] = mats["plant"]
 	(mats["litter"] as ShaderMaterial).render_priority = -1
+	# What ULTRA draws over the street: see mirror.gdshader
+	for n: String in ["mirror", "mirror_floor"]:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/mirror.gdshader")
+		m.render_priority = -90
+		m.set_shader_parameter("albedo_arr", alb)
+		m.set_shader_parameter("nre_arr", nre)
+		m.set_shader_parameter("splat", splat)
+		m.set_shader_parameter("noise", load("res://assets/world/noise.png"))
+		m.set_shader_parameter("paved", 1.0 if n == "mirror_floor" else 0.0)
+		mats[n] = m
+	_lens = MeshInstance3D.new()
+	_lens.mesh = QuadMesh.new()
+	_lens.extra_cull_margin = 16384.0
+	_lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var l := ShaderMaterial.new()
+	l.shader = load("res://shaders/lens.gdshader")
+	l.render_priority = -100
+	l.set_shader_parameter("noise", load("res://assets/world/noise.png"))
+	_lens.material_override = l
+	add_child(_lens)
+	_lens.hide()
 
 
 func _light() -> void:
@@ -161,16 +190,8 @@ func _light() -> void:
 	env.ambient_light_energy = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.0
+	env.tonemap_exposure = 1.10
 	env.tonemap_white = 6.0
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.40, 0.34, 0.44)
-	env.fog_light_energy = 0.75
-	env.fog_sun_scatter = 0.07
-	env.fog_density = 0.0036
-	env.fog_sky_affect = 0.0
-	env.fog_aerial_perspective = 0.35
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -185,6 +206,24 @@ func _light() -> void:
 	sun.shadow_normal_bias = 1.6
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY
 	apply_quality(Settings.level())      # before the first picture, so shaders are built once, for the right shadows
+
+
+var _grades: Array[ImageTexture3D] = []
+
+## Colour the finished picture the way a film lab would, one look for each night (Tools/make_grades.py).
+func grade(night: int) -> void:
+	if _grades.is_empty():
+		var all := (load("res://assets/world/grades.png") as Texture2D).get_image()
+		all.convert(Image.FORMAT_RGB8)
+		for n in all.get_height() / 32:
+			var layers: Array[Image] = []
+			for i in 32:
+				layers.append(all.get_region(Rect2i(i * 32, n * 32, 32, 32)))
+			var t := ImageTexture3D.new()
+			t.create(Image.FORMAT_RGB8, 32, 32, 32, false, layers)
+			_grades.append(t)
+	env.adjustment_enabled = true
+	env.adjustment_color_correction = _grades[night % _grades.size()]
 
 
 func _chunks(told := Callable()) -> void:
@@ -381,6 +420,14 @@ func soil_at(x: float, z: float) -> int:
 	return soil[i] if i < soil.size() else 0
 
 
+## Is there a puddle here tonight?
+func wet_at(x: float, z: float) -> bool:
+	if puddles.is_empty():
+		return false
+	var i := clampi(int((x + HALF) * 0.5), 0, 255) + 256 * clampi(int((z + HALF) * 0.5), 0, 255)
+	return puddles[i] > int((0.73 - 0.125 * float(Weather.NIGHTS[weather.now].wet)) * 255.0)
+
+
 func can_stand(x: float, z: float) -> bool:
 	var i := int(x + HALF)
 	var j := int(z + HALF)
@@ -571,28 +618,51 @@ func lamp_at(p: Vector3) -> Color:
 	return Color(c.r * c.r * 6.8, c.g * c.g * 6.8, c.b * c.b * 6.8, c.a)
 
 
+var _cell_img: Image
+
+## Which way the strongest lamp is from here (xyz), and how much of the light here is its alone (w).
+func lamp_key(p: Vector3) -> Vector4:
+	if _cell_img == null:
+		_cell_img = (load("res://assets/world/lamp_cells.png") as Texture2D).get_image()
+	var i := clampi(int((p.x + HALF) * 0.25), 0, 127)
+	var j := clampi(int((p.z + HALF) * 0.25), 0, 127)
+	var c := _cell_img.get_pixel(i, j)
+	if c.a < 0.04:
+		return Vector4(-0.30, 0.90, 0.30, 0.0)
+	var at := Vector3(i * 4.0 + 2.0 - HALF + (c.r - 0.5) * 64.0, c.b * 16.0, j * 4.0 + 2.0 - HALF + (c.g - 0.5) * 64.0)
+	var d := at - p
+	d.y = maxf(d.y, 1.2)
+	d = (d.normalized() + Vector3(0, 0.35, 0)).normalized()
+	return Vector4(d.x, d.y, d.z, c.a)
+
+
 func apply_quality(q: int) -> void:
 	# Low has no real-time shadows at all: the baked ones reach right up to your feet
 	sun.shadow_enabled = q > 0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if q == 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = [1.0, 42.0, 80.0][q]
-	RenderingServer.directional_shadow_atlas_set_size([256, 1536, 2560][q], true)
-	RenderingServer.global_shader_parameter_set("shadow_reach", [0.0, 42.0, 80.0][q])
-	env.glow_enabled = q == 2
+	sun.directional_shadow_max_distance = [1.0, 42.0, 80.0, 90.0][q]
+	RenderingServer.directional_shadow_atlas_set_size([256, 1536, 2560, 3584][q], true)
+	RenderingServer.global_shader_parameter_set("shadow_reach", [0.0, 42.0, 80.0, 90.0][q])
+	env.glow_enabled = q >= 2
 	(mats["facade"] as ShaderMaterial).set_shader_parameter("rooms", 0.0 if q == 0 else 1.0)
 	for k: String in ["ground", "floor"]:
 		(mats[k] as ShaderMaterial).set_shader_parameter("mirrors", 0.0 if q == 0 else 1.0)
 	for m: ShaderMaterial in (cars.mats.values() if cars else []):
 		m.set_shader_parameter("mirrors", 0.0 if q == 0 else 1.0)
-	(mats["grass"] as ShaderMaterial).set_shader_parameter("reach", [24.0, 42.0, 62.0][q])
+	(mats["grass"] as ShaderMaterial).set_shader_parameter("reach", [24.0, 42.0, 62.0, 78.0][q])
 	for g in grass:
-		g.visibility_range_end = [44.0, 62.0, 84.0][q]
+		g.visibility_range_end = [44.0, 62.0, 84.0, 100.0][q]
 	for m in small:              # from the middle of a 64 m block, so nothing nearer than about 85 m ever goes missing
-		m.visibility_range_end = [105.0, 130.0, 175.0][q]
+		m.visibility_range_end = [105.0, 130.0, 175.0, 210.0][q]
+	mats["ground"].next_pass = mats["mirror"] if q == 3 else null
+	mats["floor"].next_pass = mats["mirror_floor"] if q == 3 else null
+	_lens.visible = q == 3
 	env.glow_intensity = 0.5
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.05
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	if air:
+		air.size_up()
 	if weather:
 		weather.apply_quality()
 

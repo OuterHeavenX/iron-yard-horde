@@ -249,7 +249,11 @@ func _crosshair(c: Control, mid: Vector2, p: Player) -> void:
 	if p.reload_left > 0.0:
 		var k := 1.0 - p.reload_left / p.reload_time
 		c.draw_arc(mid, 20.0, 0, TAU, 32, Color(0, 0, 0, 0.4), 5.0, true)
-		c.draw_arc(mid, 20.0, -PI / 2, -PI / 2 + TAU * k, 32, UI.AMBER, 4.0, true)
+		# A second tap of the same button in the blue part: see Player._quick
+		if not p.quick_done:
+			var z0 := -PI / 2 + TAU * (p.quick_at - Player.SWEET * 0.5)
+			c.draw_arc(mid, 20.0, z0, z0 + TAU * Player.SWEET, 12, UI.CYAN, 7.0, true)
+		c.draw_arc(mid, 20.0, -PI / 2, -PI / 2 + TAU * k, 32, UI.CYAN if p.rush else UI.AMBER, 4.0, true)
 		return
 	var gap := 5.0 + p.spread_now * size.y * 0.72 + float(p.w.cone) * size.y * 0.55
 	if p.w.pellets > 1 or p.w.has("lob"):
@@ -431,6 +435,8 @@ func _objective(c: Control) -> void:
 		UI.bar(c, Rect2(x - 180, y, 360, 12), 1.0 - game.yard_distance() / maxf(1.0, game.run_length), UI.RED)
 		y += 18.0
 	var boss: Horde.Foe = game.horde.boss
+	if boss == null and game.titan.here() and (game.titan.foe as Horde.Foe).hp < (game.titan.foe as Horde.Foe).max_hp:
+		boss = game.titan.foe              # only once you have picked that fight
 	if boss:
 		y += 26.0
 		var bi: Array = Horde.BOSSES[boss.who()]

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, ambient_light_disabled;
 #include "world.gdshaderinc"
 #include "street.gdshaderinc"
+#include "air.gdshaderinc"
 
 // Cracks, blood, oil, papers and leaves on the ground; graffiti and posters on the walls. The page's alpha says how
 // solid each one is. Lit from the ground's light image, a step away from the wall, and as wet as the street.
@@ -45,4 +46,5 @@ void fragment() {
 		e += sky_mirror(vec3(r.x, max(r.y, 0.03), r.z), 1.5) * (0.04 + 0.7 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0)) * lg.a;
 	}
 	EMISSION = e;
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

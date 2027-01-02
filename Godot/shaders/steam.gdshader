@@ -5,6 +5,7 @@ global uniform sampler2D light_grid : filter_linear, repeat_disable;
 global uniform vec4 world_rect;
 global uniform float lamp_power;
 #include "ambient.gdshaderinc"
+#include "air.gdshaderinc"
 varying float phase;
 varying float smoke;
 varying vec3 light_;
@@ -48,4 +49,5 @@ void fragment() {
 	vec3 fire = vec3(1.0, 0.36, 0.10) * smoothstep(0.35, 0.0, p.y) * 0.8 * smoke;
 	ALBEDO = mix(light_ * 0.85, light_ * 0.14 + fire, smoke);
 	ALPHA = a * mix(0.42, 0.62, smoke);
+	FOG = air_fog(SCREEN_UV, -VERTEX.z, FRAGCOORD.xy);
 }

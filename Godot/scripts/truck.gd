@@ -443,6 +443,7 @@ func _gun(dt: float) -> void:
 	var hit: Array = game.horde.ray(muzzle, aim, muzzle.distance_to(end), 2)
 	for h: Dictionary in hit:
 		pl.hit_foe(h.foe, dmg, h.head, aim, h.at, "", h.core, false, "truck")
+		game.horde.maim(h.foe, int(h.get("limb", -1)), dmg, aim)
 		end = h.at
 	if hit.is_empty() and wall:
 		game.fx.hit_wall(wall.position, wall.normal, aim)

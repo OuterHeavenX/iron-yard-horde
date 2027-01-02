@@ -202,6 +202,10 @@ func _surroundings(dt: float, down: float) -> void:
 				var p := Vector3(q[0], q[1], q[2])
 				if p.distance_to(ear) < 26.0:
 					_near.append(p)
+			if game.blaze:
+				for f: Blaze.Fire in game.blaze.fires:
+					if f.at.distance_to(ear) < 26.0:
+						_near.append(f.at)
 			_near.sort_custom(func(a, b): return a.distance_squared_to(ear) < b.distance_squared_to(ear))
 		for i in 2:
 			var p := _fires[i]

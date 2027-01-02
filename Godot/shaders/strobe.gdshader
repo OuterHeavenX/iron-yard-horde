@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+#include "air.gdshaderinc"
 // The flare round a flashing light. INSTANCE_CUSTOM.x: phase, y: 0 first half, 0.5 second half
 varying vec3 c;
 void vertex() {
@@ -12,6 +13,7 @@ void vertex() {
 	v.xyz *= 1.0 - min(0.5 / d, 0.3);
 	v.xy += VERTEX.xy * vec2(5.2, 3.0) * (0.5 + 0.5 * k) * (1.0 + d * 0.012);
 	c = COLOR.rgb * k * (1.0 - smoothstep(150.0, 230.0, d));
+	c *= air_view(v.xyz, PROJECTION_MATRIX).a;
 	POSITION = PROJECTION_MATRIX * v;
 }
 void fragment() {

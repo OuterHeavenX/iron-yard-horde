@@ -77,6 +77,7 @@ func _material(path: String, _m: float) -> ShaderMaterial:
 	m.shader = load("res://shaders/viewmodel.gdshader")
 	m.set_shader_parameter("albedo_tex", load(path + "_albedo.png"))
 	m.set_shader_parameter("nre_tex", load(path + "_nre.png"))
+	m.set_shader_parameter("noise", load("res://assets/world/noise.png"))
 	return m
 
 
@@ -453,6 +454,13 @@ func _light(dt: float) -> void:
 		shade = 0.0 if get_world_3d().direct_space_state.intersect_ray(q) else 1.0
 		var c: Color = player.game.world.lamp_at(from)
 		lamps = Vector4(c.r, c.g, c.b, c.a)
+		_key = player.game.world.lamp_key(from)
+		var ahead: Vector3 = -player.camera.global_basis.z
+		ahead = Vector3(ahead.x, 0, ahead.z).normalized()
+		var f := Color(0, 0, 0)
+		for m: float in [4.0, 9.0, 16.0]:
+			f += player.game.world.lamp_at(from + ahead * m) * (0.45 - m * 0.012)
+		_front = Vector4(f.r, f.g, f.b, 0.0)
 	var s: Vector4 = _state
 	s.x = _ratio()
 	s.y = lerpf(s.y, shade, minf(1.0, dt * 6.0))
@@ -461,7 +469,15 @@ func _light(dt: float) -> void:
 	_lamps_now = _lamps_now.lerp(lamps, minf(1.0, dt * 5.0))
 	RenderingServer.global_shader_parameter_set("vm_state", s)
 	RenderingServer.global_shader_parameter_set("vm_lamps", _lamps_now)
+	_key_now = _key_now.lerp(_key, minf(1.0, dt * 4.0))
+	_front_now = _front_now.lerp(_front, minf(1.0, dt * 4.0))
+	RenderingServer.global_shader_parameter_set("vm_key", _key_now)
+	RenderingServer.global_shader_parameter_set("vm_front", _front_now)
 
 
 var _state := Vector4(1, 1, 0, 0)
 var _lamps_now := Vector4(0, 0, 0, 1)
+var _key := Vector4(-0.3, 0.9, 0.3, 0)            # which way the strongest lamp is, and how much of the light is its
+var _key_now := Vector4(-0.3, 0.9, 0.3, 0)
+var _front := Vector4.ZERO                        # the light in the street ahead
+var _front_now := Vector4.ZERO
